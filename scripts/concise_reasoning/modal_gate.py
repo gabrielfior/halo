@@ -48,6 +48,8 @@ data_image = modal.Image.debian_slim(python_version="3.12").pip_install("dataset
 vllm_image = (
     modal.Image.from_registry(VLLM_IMAGE)
     .entrypoint([])
+    # The image ships only `python3`; Modal reads the interpreter version through `python`.
+    .run_commands("ln -sf \"$(command -v python3)\" /usr/local/bin/python")
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
 )
@@ -137,9 +139,10 @@ def run_gate(model: str) -> dict:
                     "sample": k, "tokens": len(ids), "think_tokens": think_tokens, "closed": closed,
                     "truncated": comp.finish_reason == "length", "correct": closed and _is_correct(answer, p["answer"]),
                 })
-    out = Path(f"/vol/gate/{model.split('/')[-1]}.jsonl")
-    out.write_text("".join(json.dumps(r) + "\n" for r in records))
-    volume.commit()
+        # Saved after every condition, so a timeout keeps the conditions already run.
+        out = Path(f"/vol/gate/{model.split('/')[-1]}.jsonl")
+        out.write_text("".join(json.dumps(r) + "\n" for r in records))
+        volume.commit()
     return _summarize(records)
 
 

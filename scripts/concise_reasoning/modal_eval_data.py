@@ -5,10 +5,15 @@ test problems the gate never saw: 1,000 drawn from the rest of the MATH test spl
 An item that is an exact or near duplicate of a training prompt (step 1's prompts, which also hold step 2's pairs)
 is dropped, and the counts are reported.
 
-    modal run scripts/concise_reasoning/modal_eval_data.py      # writes /vol/eval/eval.jsonl and overlap.json
+    modal run scripts/concise_reasoning/modal_eval_data.py::build        # /vol/eval/eval.jsonl and overlap.json
+    modal run scripts/concise_reasoning/modal_eval_data.py::build_hard   # /vol/eval/hard.jsonl and overlap-hard.json
+
+The hard set holds AIME 2024 and 2025 and HMMT February 2025, competition math where Caveling 2 Mini lost the most
+accuracy; --gpqa adds GPQA Diamond, gated on the Hub (the token must have accepted its terms).
 """
 
 import json
+import random
 import re
 from pathlib import Path
 
@@ -20,12 +25,15 @@ NGRAM = 8
 # An eval item sharing this share of its word 8-grams with one training prompt counts as a near duplicate.
 NEAR_DUPLICATE = 0.5
 OUT = Path("/vol/eval")
+LETTERS = "ABCD"
 
 app = modal.App("concise-reasoning-eval-data")
 volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, version=2)
 image = (
     modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source("grading")
 )
+# GPQA is gated on the Hub: the user's token reads it once it has accepted the terms.
+hf_secret = modal.Secret.from_name("hf-gabrielfior")
 
 
 def _key(text: str) -> str:
@@ -35,6 +43,45 @@ def _key(text: str) -> str:
 def _ngrams(text: str) -> set[tuple[str, ...]]:
     words = re.findall(r"\w+", text.lower())
     return {tuple(words[i : i + NGRAM]) for i in range(len(words) - NGRAM + 1)}
+
+
+def _write_without_overlaps(items: list[dict], name: str) -> dict:
+    """Drops exact and near duplicates of a training prompt and writes <name>.jsonl and its overlap report."""
+    train = [json.loads(line)["prompt"] for line in Path("/vol/online/prompts.jsonl").read_text().splitlines()]
+    train_keys = {_key(t) for t in train}
+    index: dict[tuple[str, ...], set[int]] = {}
+    for j, t in enumerate(train):
+        for g in _ngrams(t):
+            index.setdefault(g, set()).add(j)
+    kept, exact, near = [], [], []
+    for it in items:
+        if _key(it["problem"]) in train_keys:
+            exact.append(it["id"])
+            continue
+        grams = _ngrams(it["problem"])
+        hits: dict[int, int] = {}
+        for g in grams:
+            for j in index.get(g, ()):
+                hits[j] = hits.get(j, 0) + 1
+        if grams and hits and max(hits.values()) / len(grams) >= NEAR_DUPLICATE:
+            near.append(it["id"])
+            continue
+        kept.append(it)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in kept))
+    report = {
+        "candidates": len(items),
+        "kept": len(kept),
+        "exact_duplicates": exact,
+        "near_duplicates": near,
+        "by_source": {s: sum(r["source"] == s for r in kept) for s in sorted({r["source"] for r in kept})},
+        "training_prompts": len(train),
+        "near_duplicate_rule": f"{NEAR_DUPLICATE} of word {NGRAM}-grams",
+    }
+    (OUT / ("overlap.json" if name == "eval" else f"overlap-{name}.json")).write_text(json.dumps(report, indent=1))
+    volume.commit()
+    print(json.dumps({k: v if not isinstance(v, list) else len(v) for k, v in report.items()}), flush=True)
+    return report
 
 
 @app.function(image=image, volumes={"/vol": volume}, timeout=3600)
@@ -72,38 +119,57 @@ def build() -> dict:
                 }
             )
 
-    train = [json.loads(line)["prompt"] for line in Path("/vol/online/prompts.jsonl").read_text().splitlines()]
-    train_keys = {_key(t) for t in train}
-    index: dict[tuple[str, ...], set[int]] = {}
-    for j, t in enumerate(train):
-        for g in _ngrams(t):
-            index.setdefault(g, set()).add(j)
-    kept, exact, near = [], [], []
-    for it in items:
-        if _key(it["problem"]) in train_keys:
-            exact.append(it["id"])
-            continue
-        grams = _ngrams(it["problem"])
-        hits: dict[int, int] = {}
-        for g in grams:
-            for j in index.get(g, ()):
-                hits[j] = hits.get(j, 0) + 1
-        if grams and hits and max(hits.values()) / len(grams) >= NEAR_DUPLICATE:
-            near.append(it["id"])
-            continue
-        kept.append(it)
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "eval.jsonl").write_text("".join(json.dumps(r) + "\n" for r in kept))
-    report = {
-        "candidates": len(items),
-        "kept": len(kept),
-        "exact_duplicates": exact,
-        "near_duplicates": near,
-        "by_source": {s: sum(r["source"] == s for r in kept) for s in ("math", "gsm8k")},
-        "training_prompts": len(train),
-        "near_duplicate_rule": f"{NEAR_DUPLICATE} of word {NGRAM}-grams",
-    }
-    (OUT / "overlap.json").write_text(json.dumps(report, indent=1))
-    volume.commit()
-    print(json.dumps({k: v if not isinstance(v, list) else len(v) for k, v in report.items()}), flush=True)
-    return report
+    return _write_without_overlaps(items, "eval")
+
+
+@app.function(image=image, volumes={"/vol": volume}, timeout=3600, secrets=[hf_secret])
+def build_hard(gpqa: bool = False) -> dict:
+    from datasets import load_dataset  # noqa: PLC0415
+
+    volume.reload()
+    items = [
+        {
+            "id": f"aime-2024-{i}",
+            "source": "aime",
+            "level": "2024",
+            "problem": r["problem"],
+            "answer": str(r["answer"]),
+        }
+        for i, r in enumerate(load_dataset("HuggingFaceH4/aime_2024", split="train"))
+    ]
+    items += [
+        {
+            "id": f"aime-2025-{i}",
+            "source": "aime",
+            "level": "2025",
+            "problem": r["problem"],
+            "answer": str(r["answer"]),
+        }
+        for i, r in enumerate(load_dataset("MathArena/aime_2025", split="train"))
+    ]
+    items += [
+        {
+            "id": f"hmmt-feb-2025-{i}",
+            "source": "hmmt",
+            "level": "2025",
+            "problem": r["problem"],
+            "answer": str(r["answer"]),
+        }
+        for i, r in enumerate(load_dataset("MathArena/hmmt_feb_2025", split="train"))
+    ]
+    gpqa_rows = load_dataset("Idavidrein/gpqa", "gpqa_diamond", split="train") if gpqa else []
+    for i, r in enumerate(gpqa_rows):
+        options = [r["Correct Answer"], r["Incorrect Answer 1"], r["Incorrect Answer 2"], r["Incorrect Answer 3"]]
+        order = list(range(4))
+        random.Random(i).shuffle(order)
+        listed = "\n".join(f"{LETTERS[k]}. {options[j].strip()}" for k, j in enumerate(order))
+        items.append(
+            {
+                "id": f"gpqa-diamond-{i}",
+                "source": "gpqa",
+                "level": "diamond",
+                "problem": f"{r['Question'].strip()}\n\n{listed}\n\nPut the letter of the correct option in \\boxed{{}}.",
+                "answer": LETTERS[order.index(0)],
+            }
+        )
+    return _write_without_overlaps(items, "hard")

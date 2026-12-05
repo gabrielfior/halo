@@ -1,8 +1,10 @@
 """Runs eval_concise.py on Modal for the three rows (base, base + brevity instruction, trained) at three seeds.
 
-Each run is the eval's own command in Halo's public vLLM image on one H200; records land in /vol/eval/results/.
+Each run is the eval's own command in Halo's public vLLM image on one H200; records land in /vol/eval/results/
+(the held-out set from the Hub), /vol/eval/results/<set>/ for another set on the volume, and a smoke's in smoke/.
 
     modal run --detach scripts/concise_reasoning/modal_eval.py                 # the trained model on the volume
+    modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --seeds 0,1,2,3,4,5,6,7
     modal run scripts/concise_reasoning/modal_eval.py --seeds 0 --limit 32    # smoke
 """
 
@@ -39,9 +41,11 @@ image = (
     timeout=3 * 3600,
     secrets=[modal.Secret.from_name("hf-gabrielfior")],
 )
-def run(model: str, seed: int, hint: bool, name: str, limit: int = 0) -> str:
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    out = RESULTS / f"{name}-seed{seed}{'-hint' if hint else ''}.jsonl"
+def run(model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", limit: int = 0) -> str:
+    out_dir = RESULTS if eval_set == "eval" else RESULTS / eval_set
+    out_dir = out_dir / "smoke" if limit else out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{name}-seed{seed}{'-hint' if hint else ''}.jsonl"
     cmd = [
         "python",
         "/eval/eval_concise.py",
@@ -52,6 +56,7 @@ def run(model: str, seed: int, hint: bool, name: str, limit: int = 0) -> str:
         "--out",
         str(out),
         *(["--hint"] if hint else []),
+        *(["--data", f"/vol/eval/{eval_set}.jsonl"] if eval_set != "eval" else []),
         *(["--limit", str(limit)] if limit else []),
     ]
     proc = subprocess.run(cmd, cwd="/eval", capture_output=True, text=True)
@@ -62,8 +67,8 @@ def run(model: str, seed: int, hint: bool, name: str, limit: int = 0) -> str:
 
 
 @app.local_entrypoint()
-def main(trained: str = TRAINED, seeds: str = "0,1,2", limit: int = 0) -> None:
+def main(trained: str = TRAINED, seeds: str = "0,1,2", eval_set: str = "eval", limit: int = 0) -> None:
     rows = [(BASE, False, "base"), (BASE, True, "base"), (trained, False, "trained")]
-    jobs = [(m, int(s), h, n, limit) for m, h, n in rows for s in seeds.split(",")]
+    jobs = [(m, int(s), h, n, eval_set, limit) for m, h, n in rows for s in seeds.split(",")]
     for summary in run.starmap(jobs):
         print(json.dumps(json.loads(summary)), flush=True)

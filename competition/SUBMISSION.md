@@ -7,36 +7,91 @@ update this file in the same commit as the manifest, and state no number here th
 
 - Track: ft-mistral
 - Model: mistralai/Ministral-3-8B-Reasoning-2512
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Best-use tracks: <!-- to decide: modal, or none -->
 - Team lead: @gabrielfior
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: <!-- to decide, for example work -->
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+Ministral 3 8B Reasoning keeps reasoning after it already knows the answer. The model is trained in two Halo
+steps, with LoRA on its attention projections only. First, online self-distillation (Halo's online SDPG,
+`examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise.yaml`): the model samples its own reasoning, and
+each token is pulled toward the same model told to think efficiently, with a KL anchor to the base. Second, DPO
+(`examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml`) on 2,616 pairs of two correct answers
+from the step-1 model, where the shorter reasoning is preferred. Since both answers in a pair are correct, the pairs
+teach length, never correctness. All training text is the model's own. The data, training and eval code is in
+`scripts/concise_reasoning/`.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+On held-out MATH and GSM8K test problems, reasoning fell from 2223.5 to 576.4 tokens per problem, counted on the
+problems the base model solves at every seed. Base model `mistralai/Ministral-3-8B-Reasoning-2512` against
+`gabrielfior/Ministral-3-8B-Reasoning-Concise`.
+
+Conditions: 2,039 test problems (971 MATH, 1,068 GSM8K). None was used to pick checkpoints, and none is an exact or
+near duplicate of a training prompt. One sample per problem at temperature 0.7 and top-p 0.95, seeds 0, 1 and 2
+(3 repeats), with a 16,384-token context on one H200 under vLLM 0.32.0.
+
+Each point below gives the base model first, then the trained model:
+
+| Point | Base | Trained |
+|---|---|---|
+| Accuracy, MATH and GSM8K | 0.8368 | 0.8834 |
+| Accuracy, MATH | 0.8122 | 0.8617 |
+| Accuracy, GSM8K | 0.8592 | 0.9032 |
+| Reasoning tokens on base-solved problems, MATH | 2793.3 | 965.8 |
+| Reasoning tokens on base-solved problems, GSM8K | 1705.3 | 222.3 |
+| Total tokens per problem, MATH and GSM8K | 3657.2 | 1345.8 |
+| Share cut off at the context limit, MATH | 0.1129 | 0.0439 |
+| Share cut off at the context limit, GSM8K | 0.0131 | 0.0 |
+| IFEval prompt-level strict accuracy (seed 0 only) | 0.7061 | 0.7745 |
+| IFEval instruction-level strict accuracy (seed 0 only) | 0.7914 | 0.8309 |
+| MMLU-Pro accuracy, 1,000 test questions (seed 0 only) | 0.671 | 0.686 |
+
+The base model told to think efficiently (`--hint`) scores below the trained model, again base row first:
+
+| Point | Told to think efficiently | Trained |
+|---|---|---|
+| Accuracy, MATH and GSM8K | 0.8499 | 0.8834 |
+| Accuracy, MATH | 0.828 | 0.8617 |
+| Accuracy, GSM8K | 0.8699 | 0.9032 |
+| Reasoning tokens on base-solved problems, MATH and GSM8K | 1571.8 | 576.4 |
+
+The records for every point are in `competition/artifacts/`.
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+python scripts/training/preference/dpo.py examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+This retrains step 2 on one GPU from the published step-1 model and pairs: 104 minutes on an H200. Step 1 ran
+through `modal run --detach scripts/concise_reasoning/modal_online_sdpg.py`, with 4× H200: vLLM on one GPU and
+`torchrun` on the other three.
+
+The eval scores one model at one seed, in Halo's public vLLM image
+(`public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0`, run with `--entrypoint python` and the checkout at
+`/workspace`):
+
+```bash
+python scripts/concise_reasoning/eval_concise.py --model <model> --seed <seed>
+```
+
+Add `--hint` for the base model told to think efficiently.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+<!-- to decide: the same entries as builds_on -->
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+- Tested on math (MATH, GSM8K), instruction following (IFEval) and knowledge (MMLU-Pro) only. Tool use, coding
+  and long-context tasks were not tested, and the IFEval and MMLU-Pro checks ran at one seed.
+- Part of the accuracy gain is fewer replies cut off at the 16,384-token limit.
+- Both steps overshoot when trained longer: past the released checkpoints, the reasoning kept shrinking and
+  accuracy fell. The released steps were picked by eval on MATH-500 and 250 GSM8K test problems, which the result's
+  eval set leaves out.
+- One model size (8B) only.
 
 ## Acknowledgment
 

@@ -31,7 +31,14 @@ image = (
 )
 
 
-@app.function(image=image, gpu="H200", volumes={"/vol": volume}, timeout=3 * 3600)
+# The eval set and the published model are private: HF_TOKEN reads them.
+@app.function(
+    image=image,
+    gpu="H200",
+    volumes={"/vol": volume},
+    timeout=3 * 3600,
+    secrets=[modal.Secret.from_name("hf-gabrielfior")],
+)
 def run(model: str, seed: int, hint: bool, name: str, limit: int = 0) -> str:
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{name}-seed{seed}{'-hint' if hint else ''}.jsonl"

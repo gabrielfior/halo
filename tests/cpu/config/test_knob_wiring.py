@@ -552,6 +552,8 @@ def test_rlvr_script_args_thread_every_sdpg_tunable_into_the_trainer_kwargs():
         # Fixed, not forwarded: process_for_rlvr has already normalized the answer column.
         "sdpg_answer_field": "answer",
         "opd_positive_advantage_only": False,
+        # No row hint: the template names {answer} alone.
+        "sdpg_hint_field": None,
     }
     _, leaked = _construct_sdpg_shell(**kwargs)
     assert leaked == {}, (

@@ -11,6 +11,9 @@ reaches no data-parallel replica); the trainer (this checkout, mounted at /src) 
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 1 --hours 1   # 2 full-length steps, saved
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 2 --hours 1   # resume them for a third
     modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 8
+    modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_hinted_prompts    # per-row teacher hints
+    modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 2 \
+        --config examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise-hinted.yaml
 
 Spend is bounded by the run's deadline: a retry after a preemption resumes from the last checkpoint and stops at the
 first attempt's deadline, a stalled run is killed, and a failed trainer or server ends the container.
@@ -35,7 +38,7 @@ CONFIG = "examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise.yaml
 MODEL = "mistralai/Ministral-3-8B-Reasoning-2512"
 VLLM_SITE = "/opt/vllm-env/site"
 VLLM_PY = "/opt/vllm-env/venv/bin/python"
-RUN_DIR = Path("/vol/online/run3")  # run: v1, the released step 1; run2: the gated v2
+RUN_DIR = Path("/vol/online/run3")  # run: v1, the released step 1; run2: the gated v2; run3: per-row hints
 SMOKE_DIR = Path("/vol/online/smoke")
 # A step generates and trains on 48 prompts; no log line for this long means a hang, not a slow step.
 STALL_SECONDS = 45 * 60
@@ -196,8 +199,37 @@ def prepare_prompts(n_math: int = 3000, n_gsm8k: int = 2000, n_ifeval: int = 150
     return summary
 
 
+@app.function(image=data_image, volumes={"/vol": volume}, timeout=3600)
+def prepare_hinted_prompts(n_hard: int = 1000) -> dict:
+    """prepare_prompts' rows, each with the brevity rules as its teacher hint, plus MATH level 5 rows whose blank hint
+    leaves their teacher the plain policy (Caveling's hard-problem rule), into /vol/online/prompts-hinted.jsonl."""
+    import random  # noqa: PLC0415
+
+    from datasets import load_dataset  # noqa: PLC0415
+    from grading import HINT_SUFFIX, last_boxed  # noqa: PLC0415
+
+    volume.reload()
+    rows = [json.loads(line) for line in Path("/vol/online/prompts.jsonl").read_text().splitlines()]
+    rows = [{**r, "teacher_hint": HINT_SUFFIX} for r in rows]
+    eval_keys = {_key(r["problem"]) for r in load_dataset("HuggingFaceH4/MATH-500", split="test")}
+    math = load_dataset("DigitalLearningGmbH/MATH-lighteval", split="train").shuffle(seed=0)
+    hard = [
+        {"id": f"math-train-{i}", "source": "math5", "prompt": r["problem"], "answer": answer, "teacher_hint": ""}
+        for i, r in enumerate(math)
+        if r["level"] == "Level 5" and (answer := last_boxed(r["solution"])) and _key(r["problem"]) not in eval_keys
+    ][:n_hard]
+    rows += hard
+    random.Random(0).shuffle(rows)
+    out = Path("/vol/online/prompts-hinted.jsonl")
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    volume.commit()
+    summary = {"rows": len(rows), "hard_unhinted": len(hard)}
+    print(summary, flush=True)
+    return summary
+
+
 @app.function(image=image, volumes={"/vol": volume}, timeout=900)
-def check_config() -> str:
+def check_config(config: str = CONFIG) -> str:
     """Parse the config as the online script does, on CPU: a refusal at parse time costs no GPU."""
     script = (
         "import sys; from trl import GRPOConfig; "
@@ -205,7 +237,7 @@ def check_config() -> str:
         "from halo.configs.parallelism_arguments import ParallelismArguments; "
         "from halo.configs.script_arguments import ModelArguments; "
         "from halo.configs.parser import HaloArgumentParser; "
-        f"sys.argv = ['online.py', '{CONFIG}', '--output_dir=/tmp/halo/check', '--bf16=false']; "
+        f"sys.argv = ['online.py', '{config}', '--output_dir=/tmp/halo/check', '--bf16=false']; "
         "p = HaloArgumentParser((OnlineGRPOScriptArguments, GRPOConfig, ModelArguments, ParallelismArguments)); "
         "a, g, m, d = p.parse_dict(p.load_values()); "
         "print('parsed:', a.use_sdpg, a.sdpg_beta_base, g.beta, g.num_generations, g.max_steps, m.use_peft)"
@@ -300,13 +332,13 @@ def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadl
     retries=modal.Retries(max_retries=1, initial_delay=10.0),
     secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the prompts dataset is private until the submission
 )
-def train(hours: float = 8.0, smoke: int = 0) -> int:
+def train(hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR)) -> int:
     """``smoke=1`` runs 2 full-length steps, saving after each, into a fresh smoke directory; ``smoke=2`` resumes
     that directory for a third step."""
     for d in ("/tmp/halo/hf/datasets", "/tmp/halo/tmp"):
         Path(d).mkdir(parents=True, exist_ok=True)
     volume.reload()
-    run_dir = SMOKE_DIR if smoke else RUN_DIR
+    run_dir = SMOKE_DIR if smoke else Path(run)
     if smoke == 1:
         shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -353,7 +385,7 @@ def train(hours: float = 8.0, smoke: int = 0) -> int:
             extra += [f"--max_steps={smoke + 1}", "--save_steps=1", "--save_total_limit=2"]
         if any(checkpoints.glob("checkpoint-*/trainer_state.json")):
             extra.append("--resume_from_checkpoint=true")
-        cmd = ["torchrun", f"--nproc_per_node={GPUS - 1}", "scripts/training/grpo/online.py", CONFIG, *extra]
+        cmd = ["torchrun", f"--nproc_per_node={GPUS - 1}", "scripts/training/grpo/online.py", config, *extra]
         print("$", " ".join(cmd), flush=True)
         with trainer_log.open("a") as out:
             trainer = subprocess.Popen(cmd, cwd="/src", env=trainer_env, stdout=out, stderr=subprocess.STDOUT)
@@ -373,5 +405,6 @@ def train(hours: float = 8.0, smoke: int = 0) -> int:
 
 
 @app.local_entrypoint()
-def main(hours: float = 8.0, smoke: int = 0) -> None:
-    print("exit:", train.remote(hours, smoke))
+def main(hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR)) -> None:
+    # The deadline stops the run; the cap also bounds a retry that starts a fresh container (2 attempts at most).
+    print("exit:", train.with_options(timeout=int(hours * 3600) + 3600).remote(hours, smoke, config, run))

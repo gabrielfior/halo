@@ -49,15 +49,17 @@ class SDPGArguments(ValidatedConfig):
     GRPO. The hint field is not declared here: self-distillation reads a configurable column, RLVR's
     ``process_for_rlvr`` normalizes it to ``answer``. Validated on construction, as direct builds skip the YAML."""
 
-    # Placeholders the arm's hint formatter fills; SelfDistillScriptArguments adds its reference-solution column.
-    HINT_PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"answer"})
+    # Placeholders the online formatter fills ({hint} from the row's sdpg_hint_field); SelfDistillScriptArguments
+    # declares its own set.
+    HINT_PLACEHOLDERS: ClassVar[frozenset[str]] = frozenset({"answer", "hint"})
 
     sdpg_hint_template: str = field(
         default=PRIVILEGED_HINT_TEMPLATE,
         metadata={
             "help": "Hint the teacher forward sees after its prompt (the last user turn on self-distillation, the "
             "rendered generation prompt online), a str.format template. {answer} fills on both arms, {solution} on "
-            "self-distillation only, and any other placeholder is refused at parse time."
+            "self-distillation only, {hint} (the row's sdpg_hint_field) online only, and any other placeholder is "
+            "refused at parse time."
         },
     )
     sdpg_loss: SelfDistillationLoss = field(

@@ -7,7 +7,7 @@ from trl import GRPOConfig
 
 from halo.config_validation import reject_non_default_args, reject_unsupported_args
 from halo.configs.grpo import RLRRArguments
-from halo.configs.grpo_online import OnlineGRPOScriptArguments
+from halo.configs.grpo_online import HINT_COLUMN, OnlineGRPOScriptArguments
 from halo.configs.parallelism_arguments import ParallelismArguments
 from halo.configs.script_arguments import ModelArguments
 from halo.data.chat_render import render_generation_prompt
@@ -93,14 +93,17 @@ def build_rlvr_row_fn(args: OnlineGRPOScriptArguments, tokenizer):
         )
         # Over-budget prompts are dropped by their blank prompt; every column keeps its real type, since
         # an all-rejected first writer batch otherwise fixes a null column the real batches cannot cast to.
+        # The SDPG teacher's per-row hint; a missing or null value is blank, which leaves that row's teacher unhinted.
+        hint = {HINT_COLUMN: str(row.get(args.sdpg_hint_field) or "")} if args.sdpg_hint_field else {}
         if formatted_prompt is None:
-            return {"prompt": "", "conversation": blank_conversation(messages), "answer": ""}
+            return {"prompt": "", "conversation": blank_conversation(messages), "answer": "", **hint}
 
         # The scored terms read the conversation itself, not the rendered template the engine takes.
         return {
             "prompt": formatted_prompt,
             "conversation": messages,
             "answer": str(answer_data) if answer_data is not None else "",
+            **hint,
         }
 
     return process_for_rlvr
@@ -111,7 +114,8 @@ def rlvr_map_features(args: OnlineGRPOScriptArguments, features: Features) -> Fe
     column the map adds, from each worker's first rows, so messages that differ in keys, or a key null in all of a
     worker's first rows, give workers types that do not concatenate."""
     conversation = resolve_conversation_feature(features[args.prompt_field], args.system_prompt)
-    return Features({"prompt": Value("string"), "conversation": conversation, "answer": Value("string")})
+    hint = {HINT_COLUMN: Value("string")} if args.sdpg_hint_field else {}
+    return Features({"prompt": Value("string"), "conversation": conversation, "answer": Value("string"), **hint})
 
 
 def process_dataset(args: OnlineGRPOScriptArguments, tokenizer, ds):
@@ -199,6 +203,9 @@ def main():
         hints_answer = args.use_sdpg and args.sdpg_beta_base != 0.0
         if args.answer_field and (hints_answer or any(term.reads_answer for term in args.reward_terms)):
             reject_missing_render_column(ds, str(args.dataset), "answer_field", args.answer_field)
+        # Read with .get too, so a mistyped column would leave every teacher unhinted with no error.
+        if hints_answer and args.sdpg_hint_field:
+            reject_missing_render_column(ds, str(args.dataset), "sdpg_hint_field", args.sdpg_hint_field)
 
     # Prompts and completions are collated into padded batches.
     requested_attn = grpo_row_attn_implementation(

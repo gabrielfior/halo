@@ -14,9 +14,13 @@ from halo.configs.grpo import (
     RolloutWeightPrecisionArguments,
 )
 from halo.configs.script_arguments import DEFAULT_ANSWER_FIELD, CommonScriptArguments
+from halo.data.collators.self_distill import format_field_names
 from halo.environments.rollout_config import ReasoningEffortChoice
 from halo.rewards.graders.verifiable import RLVR_REWARD_SOURCES
 from halo.rewards.terms import RewardTerm, parse_reward_terms, read_context_files, reject_veto_judges
+
+# The column process_for_rlvr writes each row's sdpg_hint_field value to, read by the SDPG trainer.
+HINT_COLUMN = "hint"
 
 
 @dataclass
@@ -41,7 +45,11 @@ class OnlineGRPOScriptArguments(
 
     # The tunables ``use_sdpg`` gates, by trainer name; the advantage gate is here because offline self-distillation
     # has no advantages to gate on.
-    SDPG_TUNABLES: ClassVar[tuple[str, ...]] = (*SDPGArguments.sdpg_field_names(), "opd_positive_advantage_only")
+    SDPG_TUNABLES: ClassVar[tuple[str, ...]] = (
+        *SDPGArguments.sdpg_field_names(),
+        "opd_positive_advantage_only",
+        "sdpg_hint_field",
+    )
 
     answer_field: str = field(
         default=DEFAULT_ANSWER_FIELD,
@@ -94,6 +102,14 @@ class OnlineGRPOScriptArguments(
         },
     )
 
+    sdpg_hint_field: str | None = field(
+        default=None,
+        metadata={
+            "help": "Dataset column whose text fills {hint} in sdpg_hint_template, row by row: a blank value gives "
+            "that row's teacher the plain prompt, as a blank answer does. Set exactly when the template names {hint}."
+        },
+    )
+
     def __post_init__(self):
         self.rewards = read_context_files(self.rewards)
         super().__post_init__()
@@ -104,8 +120,9 @@ class OnlineGRPOScriptArguments(
         return {
             **self.sdpg_kwargs(),
             "opd_positive_advantage_only": self.opd_positive_advantage_only,
-            # process_for_rlvr normalizes the answer column to "answer".
+            # process_for_rlvr normalizes the answer column to "answer" and the hint column to HINT_COLUMN.
             "sdpg_answer_field": "answer",
+            "sdpg_hint_field": HINT_COLUMN if self.sdpg_hint_field else None,
         }
 
     @property
@@ -121,6 +138,12 @@ class OnlineGRPOScriptArguments(
         # template is still held to its placeholders.
         if self.use_sdpg or self.sdpg_hint_template is not None:
             super()._validate_hint_template()
+        # A template naming {hint} with no column hints no row; a column the template never names is read for nothing.
+        if self.use_sdpg and ("hint" in format_field_names(self.sdpg_hint_template)) != bool(self.sdpg_hint_field):
+            raise ValueError(
+                f"sdpg_hint_template {self.sdpg_hint_template!r} and sdpg_hint_field={self.sdpg_hint_field!r} disagree: "
+                f"set sdpg_hint_field to the column holding each row's hint exactly when the template names {{hint}}."
+            )
 
     def _validate_fields(self) -> None:
         super()._validate_fields()

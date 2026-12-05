@@ -11,11 +11,13 @@ from unittest import mock
 
 import pytest
 import torch
+from datasets import Features, Value
 
 from halo.configs.distillation import PRIVILEGED_HINT_TEMPLATE, SDPGArguments, SelfDistillScriptArguments
 from halo.configs.grpo_online import OnlineGRPOScriptArguments
 from halo.data.collators.self_distill import format_field_names, inject_privileged_hint, privileged_hint
 from halo.trainers.distillation.sdpg import DistributedSDPGTrainer
+from halo.trainers.grpo.online import DistributedOnlineGRPOTrainer
 from tests.common.repo import load_script_module
 
 ONLINE_ARMS = (SDPGArguments, OnlineGRPOScriptArguments)
@@ -36,17 +38,22 @@ class _CharTokenizer:
         return [ord(c) for c in text]
 
 
-def _online_teacher_hint(template: str, answer: str) -> str:
-    """The hint text the on-policy trainer's own formatter appends to a one-token prompt."""
+def _online_teacher_prompts(template: str, answers: list, hints: list | None = None) -> list[str]:
+    """Each row's teacher prompt, as the on-policy trainer's own formatter builds it on the one-token prompt ``Q``."""
     trainer = object.__new__(DistributedSDPGTrainer)
     trainer.processing_class = _CharTokenizer()
     # A stand-in block: the formatter must be probed with templates the real block refuses.
     trainer.sdpg = types.SimpleNamespace(sdpg_hint_template=template)
     trainer.sdpg_answer_field = "answer"
     trainer._warned_missing_answer = set()
-    prompt_ids = torch.tensor([[ord("Q")]])
-    ids, mask = trainer._build_teacher_prompts(prompt_ids, torch.ones_like(prompt_ids), [answer])
-    return "".join(chr(i) for i in ids[0][mask[0].bool()].tolist()[1:])
+    prompt_ids = torch.full((len(answers), 1), ord("Q"))
+    ids, mask = trainer._build_teacher_prompts(prompt_ids, torch.ones_like(prompt_ids), answers, hints)
+    return ["".join(chr(i) for i in row[keep.bool()].tolist()) for row, keep in zip(ids, mask, strict=True)]
+
+
+def _online_teacher_hint(template: str, answer: str, hint: str | None = None) -> str:
+    """The hint text the on-policy trainer's own formatter appends to a one-token prompt."""
+    return _online_teacher_prompts(template, [answer], None if hint is None else [hint])[0][1:]
 
 
 @pytest.mark.parametrize("arm", ALL_ARMS, ids=lambda c: c.__name__)
@@ -59,7 +66,9 @@ def test_each_formatter_fills_every_placeholder_its_arm_admits():
     """A name added to a declared set that its formatter does not supply would pass the check and raise ``KeyError``
     mid-run."""
     online = _placeholders(SDPGArguments.HINT_PLACEHOLDERS)
-    assert _online_teacher_hint(online, "42") == online.replace("{answer}", "42")
+    assert _online_teacher_hint(online, "42", "be brief") == online.replace("{answer}", "42").replace(
+        "{hint}", "be brief"
+    )
 
     offline = _placeholders(SelfDistillScriptArguments.HINT_PLACEHOLDERS)
     hint = privileged_hint(offline, answer="42", solution="6 * 7")
@@ -79,7 +88,8 @@ def test_the_online_arm_refuses_the_solution_placeholder(arm):
 def test_the_online_trainer_refuses_it_at_construction_too():
     """The trainer rebuilds the block from its kwargs, so a directly built trainer is held to it."""
     refusal = (
-        "sdpg_hint_template names ['{solution}'], which SDPGArguments's hint does not fill; it fills ['{answer}']."
+        "sdpg_hint_template names ['{solution}'], which SDPGArguments's hint does not fill; it fills "
+        "['{answer}', '{hint}']."
     )
     with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
         DistributedSDPGTrainer(
@@ -263,6 +273,76 @@ def test_self_distillation_may_supervise_the_prompt_only_with_the_opd_term_off()
     assert not SelfDistillScriptArguments(
         train_on_completions_only=False, sdpg_beta_base=0.0
     ).train_on_completions_only
+
+
+def test_each_online_row_gets_its_own_hint_and_a_blank_one_none():
+    """A blank row hint leaves that teacher on the plain prompt (the hard-problem rule); no row takes another's."""
+    prompts = _online_teacher_prompts("{hint}", ["1", "2", "3"], ["Be brief.", "", "Be terse."])
+    assert prompts == ["QBe brief.", "Q", "QBe terse."]
+
+
+def test_a_row_hint_beside_the_answer_fills_both_slots_of_that_row():
+    prompts = _online_teacher_prompts(" {answer} / {hint}", ["7", "9"], ["short", "long"])
+    assert prompts == ["Q 7 / short", "Q 9 / long"]
+
+
+def test_a_template_naming_hint_with_no_hints_raises_rather_than_dropping_them():
+    with pytest.raises(KeyError, match="hint"):
+        _online_teacher_prompts("{hint}", ["1"])
+
+
+@pytest.mark.parametrize(
+    ("template", "column"),
+    [("{hint}", None), ("{answer}", "teacher_hint")],
+    ids=["template-without-column", "column-without-template"],
+)
+def test_the_online_arm_pairs_the_hint_slot_with_its_column(template, column):
+    """A {hint} template with no column hints no row; a column the template does not name is read for nothing."""
+    with pytest.raises(ValueError, match="disagree"):
+        OnlineGRPOScriptArguments(use_sdpg=True, sdpg_hint_template=template, sdpg_hint_field=column)
+
+
+def test_the_online_arm_threads_the_normalized_hint_column_to_the_trainer():
+    args = OnlineGRPOScriptArguments(use_sdpg=True, sdpg_hint_template="{hint}", sdpg_hint_field="teacher_hint")
+    assert args.build_sdpg_kwargs()["sdpg_hint_field"] == "hint"
+
+
+@pytest.mark.parametrize("hint_field", [None, "hint"], ids=["no-field", "column-absent"])
+def test_the_online_trainer_refuses_a_hint_template_without_a_hint_column(hint_field):
+    """Checked on every rank at construction, so no rank reaches a teacher prompt it cannot fill."""
+
+    def parent_init(self, *args, **kwargs):
+        self.train_dataset = types.SimpleNamespace(column_names=["prompt", "answer"])
+
+    with mock.patch.object(DistributedOnlineGRPOTrainer, "__init__", parent_init):
+        with pytest.raises(ValueError, match="carries no hint column"):
+            DistributedSDPGTrainer(
+                sdpg_hint_template="{hint}",
+                sdpg_answer_field="answer",
+                sdpg_hint_field=hint_field,
+                opd_positive_advantage_only=True,
+            )
+        assert (
+            DistributedSDPGTrainer(
+                sdpg_hint_template="{hint}",
+                sdpg_answer_field="answer",
+                sdpg_hint_field="prompt",
+                opd_positive_advantage_only=True,
+            ).sdpg_hint_field
+            == "prompt"
+        )
+
+
+def test_the_rlvr_row_map_carries_each_rows_hint_and_blanks_a_null_one():
+    script = load_script_module("scripts/training/grpo/online.py", "halo_test_sdpg_row_hint")
+    args = OnlineGRPOScriptArguments(
+        dataset="org/rlvr", use_sdpg=True, sdpg_hint_template="{hint}", sdpg_hint_field="teacher_hint"
+    )
+    with mock.patch.object(script, "render_generation_prompt", lambda tokenizer, messages, **kw: "q"):
+        fn = script.build_rlvr_row_fn(args, tokenizer=None)
+        rows = [fn({"prompt": "q", "answer": "1", "teacher_hint": hint}) for hint in ("Be brief.", None)]
+    assert [row["hint"] for row in rows] == ["Be brief.", ""]
+    assert "hint" in script.rlvr_map_features(args, Features({"prompt": Value("string")}))
 
 
 if __name__ == "__main__":

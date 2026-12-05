@@ -123,6 +123,7 @@ def test_sdpg_tunables_cover_the_shared_block_plus_the_rlvr_only_gate():
         "sdpg_beta_warmup_steps",
         "sdpg_beta_decay_steps",
         "opd_positive_advantage_only",
+        "sdpg_hint_field",
     }
     # opd_positive_advantage_only defaults to True, so only the default-comparing form can guard it.
     with pytest.raises(ValueError, match=r"\['opd_positive_advantage_only'\]"):

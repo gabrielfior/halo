@@ -1,5 +1,6 @@
 """On-policy SDPG (arXiv:2606.04036): ``L = L_GRPO + beta(k) * L_OPD``. The same policy, no-grad on a hint revealing
-the gold ``answer``, is the teacher of a reverse KL gated to positive-advantage rollouts. Text-only."""
+the gold ``answer`` (or each row's own ``hint`` text), is the teacher of a reverse KL gated to positive-advantage
+rollouts. Text-only."""
 
 import functools
 import logging
@@ -62,8 +63,8 @@ class DistributedSDPGTrainer(OPDTermMixin, StoredMetricsMixin, DistributedOnline
     @classmethod
     def declared_row_length(cls, training_config, *sources) -> int | None:
         """The online bound plus the hint template's literal text, since the teacher forwards the prompt, the hint and
-        the completion through the same dispatch. An answer the template names has no config bound, so its tokens are
-        not counted: the dispatcher's own check on the batch in hand stays the backstop for them."""
+        the completion through the same dispatch. An answer or row hint the template names has no config bound, so its
+        tokens are not counted: the dispatcher's own check on the batch in hand stays the backstop for them."""
         row = super().declared_row_length(training_config, *sources)
         sdpg = next((source for source in sources if isinstance(source, SDPGArguments)), None)
         if row is None:
@@ -80,10 +81,12 @@ class DistributedSDPGTrainer(OPDTermMixin, StoredMetricsMixin, DistributedOnline
         *args,
         sdpg_answer_field: str,
         opd_positive_advantage_only: bool,
+        sdpg_hint_field: str | None = None,
         **kwargs,
     ):
         self._adopt_sdpg_arguments(kwargs)
         self.sdpg_answer_field = sdpg_answer_field
+        self.sdpg_hint_field = sdpg_hint_field
         self.opd_positive_advantage_only = opd_positive_advantage_only
         self._warned_missing_answer: set = set()
 
@@ -92,7 +95,18 @@ class DistributedSDPGTrainer(OPDTermMixin, StoredMetricsMixin, DistributedOnline
         # Every rank constructs the trainer, so this raise is world-uniform; a per-rollout raise would
         # leave the peers of the rank that drew the bad row waiting in the next collective.
         columns = getattr(self.train_dataset, "column_names", None)
-        hints_the_answer = "answer" in format_field_names(self.sdpg.sdpg_hint_template)
+        slots = format_field_names(self.sdpg.sdpg_hint_template)
+        if (
+            self.sdpg.sdpg_beta_base != 0.0
+            and "hint" in slots
+            and (self.sdpg_hint_field is None or (columns is not None and self.sdpg_hint_field not in columns))
+        ):
+            raise ValueError(
+                f"sdpg_hint_template names {{hint}}, but the train dataset carries no hint column "
+                f"(sdpg_hint_field={self.sdpg_hint_field!r}, has: {sorted(columns or [])}), so no teacher could see "
+                f"its row's hint. Set sdpg_hint_field to the column holding each row's hint."
+            )
+        hints_the_answer = "answer" in slots
         if (
             self.sdpg.sdpg_beta_base != 0.0
             and hints_the_answer
@@ -124,17 +138,21 @@ class DistributedSDPGTrainer(OPDTermMixin, StoredMetricsMixin, DistributedOnline
                 f"SDPG got {len(answers)} answers for {result['prompt_ids'].size(0)} rollout rows, so a teacher "
                 f"prompt would carry another row's answer."
             )
-        ids, mask = self._build_teacher_prompts(result["prompt_ids"], result["prompt_mask"], answers)
+        hints = [x.get(self.sdpg_hint_field) for x in inputs] if self.sdpg_hint_field else None
+        ids, mask = self._build_teacher_prompts(result["prompt_ids"], result["prompt_mask"], answers, hints)
         return {"teacher_prompt_ids": ids, "teacher_prompt_mask": mask}
 
-    def _build_teacher_prompts(self, prompt_ids, prompt_mask, answers):
-        """Left-padded ``[prompt + hint]`` token ids per rollout row."""
+    def _build_teacher_prompts(self, prompt_ids, prompt_mask, answers, hints=None):
+        """Left-padded ``[prompt + hint]`` token ids per rollout row. ``hints`` fills ``{hint}``, row for row; a blank one
+        leaves its row's teacher on the plain prompt by design, where a blank answer is a data fault."""
         tok = resolve_tokenizer(self.processing_class)
+        names_answer = "answer" in format_field_names(self.sdpg.sdpg_hint_template)
         rows = []
         for i in range(prompt_ids.size(0)):
             real = prompt_ids[i][prompt_mask[i].bool()].tolist()
-            hint = privileged_hint(self.sdpg.sdpg_hint_template, answer=answers[i])
-            if hint is None:
+            slots = {"answer": answers[i], **({"hint": hints[i]} if hints is not None else {})}
+            hint = privileged_hint(self.sdpg.sdpg_hint_template, **slots)
+            if hint is None and names_answer and not str(answers[i] or "").strip():
                 # Warned, not raised: this runs per rollout row on one rank.
                 warn_once(
                     logger,

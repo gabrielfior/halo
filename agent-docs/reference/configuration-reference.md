@@ -646,8 +646,9 @@ RLVR Online GRPO. **Source:** `halo/configs/grpo_online.py`
 | `use_rlrr` | `bool` | `False` | RLRR relative-reward shaping: advantages come from intra-group rankings instead of the group mean/std. Refused together with `scale_rewards_std_floor > 0`, which RLRR never divides by, or `drop_degenerate_groups`, whose raw-reward equality test would mask the all-correct groups RLRR ranks by length. |
 | `use_sdpg` | `bool` | `False` | Swap in `DistributedSDPGTrainer`: the GRPO loss plus a privileged-teacher reverse-KL OPD term. Text-only. See [SDPG](../training-methods/distillation/online-sdpg.md). |
 | `opd_positive_advantage_only` | `bool` | `True` | Charge the OPD term on positive-advantage tokens only. `false` with `use_sdpg: false` is refused. |
+| `sdpg_hint_field` | `str \| None` | `None` | Column whose text fills `{hint}` in `sdpg_hint_template`, row by row; a blank value leaves that row's teacher on the plain prompt. Set exactly when the template names `{hint}`; refused with `use_sdpg: false`. |
 
-The tuning fields behind the two toggles, `rlrr_*` (`RLRRArguments`) and the SDPG set (`SDPGArguments` plus `opd_positive_advantage_only`), are refused at a non-default value while their toggle is off. Both sets are range-checked whether or not their toggle is on, with the bounds in [RLRRArguments](#rlrrarguments) and [SDPGArguments](#sdpgarguments).
+The tuning fields behind the two toggles, `rlrr_*` (`RLRRArguments`) and the SDPG set (`SDPGArguments` plus `opd_positive_advantage_only` and `sdpg_hint_field`), are refused at a non-default value while their toggle is off. Both sets are range-checked whether or not their toggle is on, with the bounds in [RLRRArguments](#rlrrarguments) and [SDPGArguments](#sdpgarguments).
 
 It also inherits `AdvantageShapingArguments` (`halo/configs/grpo.py`): `use_maxrl`, `scale_rewards_std_floor`, `drop_degenerate_groups` and `balance_token_mass`, which act as their [AsyncRolloutConfig](#asyncrolloutconfig) rows say. Here `use_maxrl` is also refused with `use_rlrr`, and its reasoning-term checks do not apply, as this arm has no reasoning terms. `drop_degenerate_groups` defaults to `false` here and judges a group on the total weighted reward, since this arm's terms carry no shaping; async GRPO defaults it to `true` because its sparse verifiable reward lets dead groups dominate the batch.
 
@@ -676,7 +677,7 @@ The privileged-teacher OPD term, shared by [online SDPG](../training-methods/dis
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `sdpg_hint_template` | `str` | `"\n[Hint] The correct answer is: {answer}. Do NOT state that you were given the answer.\n"` | `str.format` template the teacher forward sees after its prompt. `{answer}` fills on both arms, `{solution}` on self-distillation only; any other placeholder is refused at parse time. |
+| `sdpg_hint_template` | `str` | `"\n[Hint] The correct answer is: {answer}. Do NOT state that you were given the answer.\n"` | `str.format` template the teacher forward sees after its prompt. `{answer}` fills on both arms, `{solution}` on self-distillation only, `{hint}` (each row's `sdpg_hint_field`) online only; any other placeholder is refused at parse time. |
 | `sdpg_loss` | `"reverse_kl" \| "forward_kl" \| "unnormalized_kl" \| "jensen_shannon"` | `"reverse_kl"` | OPD loss. |
 | `sdpg_jsd_beta` | `float` | `0.5` | β of `jensen_shannon`, in `[0, 1]` ([Generalized JSD](../training-methods/distillation/teacher-distillation.md#generalized-jsd)). Refused off its default under any other `sdpg_loss`. |
 | `sdpg_temperature` | `float` | `1.0` | OPD softmax temperature; finite, `> 0`. |

@@ -7,6 +7,7 @@ reaches no data-parallel replica); the trainer (this checkout, mounted at /src) 
 
     modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_prompts
     modal run scripts/concise_reasoning/modal_online_sdpg.py::check_config
+    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run run      # latest checkpoint -> merged/
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 1 --hours 1   # 2 full-length steps, saved
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 2 --hours 1   # resume them for a third
     modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 8
@@ -165,6 +166,22 @@ def check_config() -> str:
     out = subprocess.run(["python", "-c", script], cwd="/src", env={**os.environ, "PYTHONPATH": "/src"},
                          capture_output=True, text=True)
     report = f"exit {out.returncode}\n{out.stdout[-2000:]}\n{out.stderr[-4000:]}"
+    print(report, flush=True)
+    return report
+
+
+@app.function(image=image, volumes={"/vol": volume}, cpu=8, memory=98304, timeout=3600)
+def merge(run: str = "run") -> str:
+    """Merge the latest adapter checkpoint of /vol/online/<run> into the base, as /vol/online/<run>/merged."""
+    volume.reload()
+    root = Path("/vol/online") / run
+    latest = max((root / "checkpoints").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
+    out = subprocess.run(
+        ["python", "scripts/after_training/merge_peft_adapters.py", "--adapter_dir", str(latest),
+         "--output_dir", str(root / "merged")],
+        cwd="/src", env={**os.environ, "PYTHONPATH": "/src"}, capture_output=True, text=True)
+    volume.commit()
+    report = f"{latest.name}: exit {out.returncode}\n{out.stdout[-1500:]}\n{out.stderr[-3000:]}"
     print(report, flush=True)
     return report
 

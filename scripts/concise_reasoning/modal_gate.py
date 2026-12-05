@@ -77,10 +77,11 @@ def prepare_gate_data(n_math: int = 250, n_gsm8k: int = 250) -> int:
 
 
 @app.function(image=vllm_image, gpu=GPU, volumes={"/vol": volume}, timeout=3 * 3600)
-def run_gate(model: str) -> dict:
+def run_gate(model: str, conds: tuple[str, ...] = tuple(CONDITIONS), name: str = "", limit: int = 0) -> dict:
     from vllm import LLM, SamplingParams
 
     problems = [json.loads(line) for line in Path("/vol/gate/problems.jsonl").read_text().splitlines()]
+    problems = problems[:limit] if limit else problems
     llm = LLM(model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN,
               seed=0)
     tok = llm.get_tokenizer()
@@ -88,7 +89,8 @@ def run_gate(model: str) -> dict:
     params = SamplingParams(n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=0,
                             skip_special_tokens=False)
     records = []
-    for cond, (system, hint) in CONDITIONS.items():
+    for cond in conds:
+        system, hint = CONDITIONS[cond]
         prefix = [{"role": "system", "content": system}] if system else []
         convs = [prefix + [{"role": "user", "content": p["problem"] + hint}] for p in problems]
         outputs = llm.chat(convs, params)
@@ -104,7 +106,7 @@ def run_gate(model: str) -> dict:
                     "truncated": comp.finish_reason == "length", "correct": closed and is_correct(answer, p["answer"]),
                 })
         # Saved after every condition, so a timeout keeps the conditions already run.
-        out = Path(f"/vol/gate/{model.split('/')[-1]}.jsonl")
+        out = Path(f"/vol/gate/{name or model.split('/')[-1]}.jsonl")
         out.write_text("".join(json.dumps(r) + "\n" for r in records))
         volume.commit()
     return _summarize(records)
@@ -115,7 +117,7 @@ def _summarize(records: list[dict]) -> dict:
     by_pid = {}
     for r in records:
         by_pid.setdefault((r["cond"], r["id"]), []).append(r)
-    for cond in CONDITIONS:
+    for cond in sorted({r["cond"] for r in records}):
         for source in ("math500", "gsm8k"):
             rs = [r for r in records if r["cond"] == cond and r["source"] == source]
             if not rs:
@@ -136,9 +138,16 @@ def _summarize(records: list[dict]) -> dict:
 
 
 @app.local_entrypoint()
-def main() -> None:
+def main(model: str = "", conds: str = "", name: str = "", limit: int = 0) -> None:
+    """No --model: the gate over both releases. --model: one model (a Hub id or a /vol path), e.g. a merged
+    checkpoint, on the comma-separated --conds, saved as /vol/gate/<name>.jsonl."""
+    if model:
+        summary = run_gate.remote(model, tuple(conds.split(",")) if conds else tuple(CONDITIONS), name, limit)
+        for key, stats in summary.items():
+            print(f"{key:20s} {stats}")
+        return
     print("problems:", prepare_gate_data.remote())
-    for model, summary in zip(MODELS, run_gate.map(MODELS), strict=True):
-        print(f"\n=== {model}")
+    for model_id, summary in zip(MODELS, run_gate.map(MODELS), strict=True):
+        print(f"\n=== {model_id}")
         for key, stats in summary.items():
             print(f"{key:20s} {stats}")

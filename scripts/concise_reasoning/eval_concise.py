@@ -51,13 +51,20 @@ def main() -> None:
 
     path = args.data or hf_hub_download(EVAL_DATASET, "eval.jsonl", repo_type="dataset")
     problems = [json.loads(line) for line in Path(path).read_text().splitlines()]
-    problems = problems[:args.limit] if args.limit else problems
-    llm = LLM(model=args.model, tokenizer_mode="hf", config_format="hf", load_format="hf",
-              max_model_len=MAX_MODEL_LEN, seed=args.seed)
+    problems = problems[: args.limit] if args.limit else problems
+    llm = LLM(
+        model=args.model,
+        tokenizer_mode="hf",
+        config_format="hf",
+        load_format="hf",
+        max_model_len=MAX_MODEL_LEN,
+        seed=args.seed,
+    )
     tok = llm.get_tokenizer()
     end_think = tok.convert_tokens_to_ids("[/THINK]")
-    params = SamplingParams(temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=args.seed,
-                            skip_special_tokens=False)
+    params = SamplingParams(
+        temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=args.seed, skip_special_tokens=False
+    )
     suffix = HINT_SUFFIX if args.hint else ""
     outputs = llm.chat([[{"role": "user", "content": p["problem"] + suffix}] for p in problems], params)
     records = []
@@ -66,12 +73,22 @@ def main() -> None:
         ids = list(comp.token_ids)
         closed = end_think in ids
         think_tokens = ids.index(end_think) if closed else len(ids)
-        answer = tok.decode(ids[think_tokens + 1:], skip_special_tokens=True) if closed else ""
-        records.append({
-            "model": args.model, "seed": args.seed, "hint": args.hint, "id": p["id"], "source": p["source"],
-            "level": p["level"], "tokens": len(ids), "think_tokens": think_tokens, "closed": closed,
-            "truncated": comp.finish_reason == "length", "correct": closed and is_correct(answer, p["answer"]),
-        })
+        answer = tok.decode(ids[think_tokens + 1 :], skip_special_tokens=True) if closed else ""
+        records.append(
+            {
+                "model": args.model,
+                "seed": args.seed,
+                "hint": args.hint,
+                "id": p["id"],
+                "source": p["source"],
+                "level": p["level"],
+                "tokens": len(ids),
+                "think_tokens": think_tokens,
+                "closed": closed,
+                "truncated": comp.finish_reason == "length",
+                "correct": closed and is_correct(answer, p["answer"]),
+            }
+        )
     name = args.model.rstrip("/").split("/")[-1]
     out = Path(args.out or f"eval-{name}-seed{args.seed}{'-hint' if args.hint else ''}.jsonl")
     out.write_text("".join(json.dumps(r) + "\n" for r in records))

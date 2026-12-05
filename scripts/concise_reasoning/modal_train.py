@@ -27,15 +27,17 @@ volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, ver
 image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
     .entrypoint([])
-    .env({
-        "PYTHONPATH": "/src",
-        "HALO_IN_CONTAINER": "1",
-        "HF_HOME": "/vol/hf",
-        "HF_DATASETS_CACHE": "/tmp/halo/hf/datasets",
-        "TMPDIR": "/tmp/halo/tmp",
-        "HALO_DATA_ROOT": "/tmp/halo",
-        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-    })
+    .env(
+        {
+            "PYTHONPATH": "/src",
+            "HALO_IN_CONTAINER": "1",
+            "HF_HOME": "/vol/hf",
+            "HF_DATASETS_CACHE": "/tmp/halo/hf/datasets",
+            "TMPDIR": "/tmp/halo/tmp",
+            "HALO_DATA_ROOT": "/tmp/halo",
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        }
+    )
     .add_local_dir(REPO / "halo", "/src/halo", ignore=["**/__pycache__"])
     .add_local_dir(REPO / "scripts", "/src/scripts", ignore=["**/__pycache__"])
     .add_local_dir(REPO / "examples", "/src/examples")
@@ -43,13 +45,33 @@ image = (
 )
 
 
+# The whole checkout (no history) for the house checks, which read tests/, pyproject.toml and the docs.
+checks_image = image.add_local_dir(REPO, "/repo", ignore=[".git", "**/__pycache__", "**/.ruff_cache"])
+
+
+@app.function(image=checks_image, cpu=8, timeout=1800)
+def checks() -> int:
+    """ruff and the CPU conventions tests, in the image, as the competition's house rules ask."""
+    code = 0
+    for cmd in (
+        ["ruff", "check", "."],
+        ["ruff", "format", "--check", "scripts/concise_reasoning"],
+        ["pytest", "-q", "-m", "cpu", "tests/cpu/conventions"],
+    ):
+        proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True)
+        print("$", " ".join(cmd), "->", proc.returncode, "\n", (proc.stdout + proc.stderr)[-3000:], flush=True)
+        code = code or proc.returncode
+    return code
+
+
 @app.function(image=image, gpu=f"H200:{GPUS}", volumes={"/vol": volume}, timeout=4 * 3600)
 def train(script: str, config: str, smoke: bool = False) -> int:
     for d in ("/tmp/halo/hf/datasets", "/tmp/halo/tmp"):
         Path(d).mkdir(parents=True, exist_ok=True)
     launcher = ["python"] if GPUS == 1 else ["torchrun", f"--nproc_per_node={GPUS}"]
-    extra = ["--max_steps=5", "--save_strategy=no", "--eval_strategy=no",
-             "--output_dir=/tmp/halo/smoke"] if smoke else []
+    extra = (
+        ["--max_steps=5", "--save_strategy=no", "--eval_strategy=no", "--output_dir=/tmp/halo/smoke"] if smoke else []
+    )
     cmd = [*launcher, script, config, *extra]
     print("$", " ".join(cmd), flush=True)
     code = subprocess.run(cmd, cwd="/src").returncode

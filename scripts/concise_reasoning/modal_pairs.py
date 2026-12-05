@@ -31,7 +31,7 @@ volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, ver
 vllm_image = (
     modal.Image.from_registry(VLLM_IMAGE)
     .entrypoint([])
-    .run_commands("ln -sf \"$(command -v python3)\" /usr/local/bin/python")
+    .run_commands('ln -sf "$(command -v python3)" /usr/local/bin/python')
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
     .add_local_python_source("grading")
@@ -51,19 +51,21 @@ def _reply(text: str) -> dict:
 
 @app.function(image=vllm_image, gpu="H200", volumes={"/vol": volume}, timeout=5 * 3600)
 def generate(model: str, limit: int = 0, seed: int = 0) -> dict:
-    from vllm import LLM, SamplingParams
+    from vllm import LLM, SamplingParams  # noqa: PLC0415
 
     volume.reload()
     rows = [json.loads(line) for line in Path("/vol/online/prompts.jsonl").read_text().splitlines()]
     rows = [r for r in rows if r["answer"]]
     random.Random(seed).shuffle(rows)
     rows = rows[:limit] if limit else rows
-    llm = LLM(model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN,
-              seed=seed)
+    llm = LLM(
+        model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN, seed=seed
+    )
     tok = llm.get_tokenizer()
     end_think = tok.convert_tokens_to_ids("[/THINK]")
-    params = SamplingParams(n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_TOKENS, seed=seed,
-                            skip_special_tokens=False)
+    params = SamplingParams(
+        n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_TOKENS, seed=seed, skip_special_tokens=False
+    )
     outputs = llm.chat([[{"role": "user", "content": r["prompt"]}] for r in rows], params)
     pairs, stats = [], {"prompts": len(rows), "samples": 0, "correct": 0, "with_two_correct": 0}
     for r, out in zip(rows, outputs, strict=True):
@@ -74,7 +76,7 @@ def generate(model: str, limit: int = 0, seed: int = 0) -> dict:
             if end_think not in ids or comp.finish_reason == "length":
                 continue
             text = tok.decode(ids, skip_special_tokens=False).removesuffix(tok.eos_token)
-            answer = tok.decode(ids[ids.index(end_think) + 1:], skip_special_tokens=True)
+            answer = tok.decode(ids[ids.index(end_think) + 1 :], skip_special_tokens=True)
             # The model opens its reasoning itself; a reply without the marker would teach skipping it.
             if text.startswith("[THINK]") and is_correct(answer, r["answer"]):
                 correct.append((ids.index(end_think), text))
@@ -84,9 +86,16 @@ def generate(model: str, limit: int = 0, seed: int = 0) -> dict:
         stats["with_two_correct"] += 1
         (short_len, short), (long_len, long) = min(correct), max(correct)
         if long_len >= MIN_RATIO * short_len and long_len - short_len >= MIN_GAP:
-            pairs.append({"prompt": [{"role": "user", "content": r["prompt"]}], "chosen": [_reply(short)],
-                          "rejected": [_reply(long)], "chosen_think": short_len, "rejected_think": long_len,
-                          "source": r.get("source", "")})
+            pairs.append(
+                {
+                    "prompt": [{"role": "user", "content": r["prompt"]}],
+                    "chosen": [_reply(short)],
+                    "rejected": [_reply(long)],
+                    "chosen_think": short_len,
+                    "rejected_think": long_len,
+                    "source": r.get("source", ""),
+                }
+            )
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "train.jsonl").write_text("".join(json.dumps(p) + "\n" for p in pairs))
     volume.commit()
@@ -100,14 +109,14 @@ def generate(model: str, limit: int = 0, seed: int = 0) -> dict:
 
 @app.function(image=train_image, volumes={"/vol": volume}, timeout=1800)
 def inspect(model: str = "mistralai/Ministral-3-8B-Reasoning-2512") -> None:
-    from transformers import AutoTokenizer
+    from transformers import AutoTokenizer  # noqa: PLC0415
 
     pair = json.loads((OUT / "train.jsonl").read_text().splitlines()[0])
     tok = AutoTokenizer.from_pretrained(model)
     prompt = tok.apply_chat_template(pair["prompt"], tokenize=False, add_generation_prompt=True)
     full = tok.apply_chat_template(pair["prompt"] + pair["chosen"], tokenize=False)
     print("PROMPT:", repr(prompt[-200:]))
-    print("CHOSEN COMPLETION:", repr(full[len(prompt):][:400]), "...", repr(full[-200:]))
+    print("CHOSEN COMPLETION:", repr(full[len(prompt) :][:400]), "...", repr(full[-200:]))
     print("starts with prompt:", full.startswith(prompt))
 
 

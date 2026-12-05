@@ -34,12 +34,12 @@ def _key(text: str) -> str:
 
 def _ngrams(text: str) -> set[tuple[str, ...]]:
     words = re.findall(r"\w+", text.lower())
-    return {tuple(words[i:i + NGRAM]) for i in range(len(words) - NGRAM + 1)}
+    return {tuple(words[i : i + NGRAM]) for i in range(len(words) - NGRAM + 1)}
 
 
 @app.function(image=image, volumes={"/vol": volume}, timeout=3600)
 def build() -> dict:
-    from datasets import load_dataset
+    from datasets import load_dataset  # noqa: PLC0415
 
     volume.reload()
     gate = {_key(json.loads(line)["problem"]) for line in Path("/vol/gate/problems.jsonl").read_text().splitlines()}
@@ -49,14 +49,28 @@ def build() -> dict:
     for i, r in enumerate(math):
         answer = last_boxed(r["solution"])
         if answer is not None and _key(r["problem"]) not in gate:
-            items.append({"id": f"math-test-{i}", "source": "math", "level": r["level"], "problem": r["problem"],
-                          "answer": answer})
+            items.append(
+                {
+                    "id": f"math-test-{i}",
+                    "source": "math",
+                    "level": r["level"],
+                    "problem": r["problem"],
+                    "answer": answer,
+                }
+            )
         if len(items) == N_MATH:
             break
     for i, r in enumerate(load_dataset("openai/gsm8k", "main", split="test")):
         if _key(r["question"]) not in gate:
-            items.append({"id": f"gsm8k-test-{i}", "source": "gsm8k", "level": "0", "problem": r["question"],
-                          "answer": r["answer"].split("####")[-1].strip().replace(",", "")})
+            items.append(
+                {
+                    "id": f"gsm8k-test-{i}",
+                    "source": "gsm8k",
+                    "level": "0",
+                    "problem": r["question"],
+                    "answer": r["answer"].split("####")[-1].strip().replace(",", ""),
+                }
+            )
 
     train = [json.loads(line)["prompt"] for line in Path("/vol/online/prompts.jsonl").read_text().splitlines()]
     train_keys = {_key(t) for t in train}
@@ -80,9 +94,15 @@ def build() -> dict:
         kept.append(it)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "eval.jsonl").write_text("".join(json.dumps(r) + "\n" for r in kept))
-    report = {"candidates": len(items), "kept": len(kept), "exact_duplicates": exact, "near_duplicates": near,
-              "by_source": {s: sum(r["source"] == s for r in kept) for s in ("math", "gsm8k")},
-              "training_prompts": len(train), "near_duplicate_rule": f"{NEAR_DUPLICATE} of word {NGRAM}-grams"}
+    report = {
+        "candidates": len(items),
+        "kept": len(kept),
+        "exact_duplicates": exact,
+        "near_duplicates": near,
+        "by_source": {s: sum(r["source"] == s for r in kept) for s in ("math", "gsm8k")},
+        "training_prompts": len(train),
+        "near_duplicate_rule": f"{NEAR_DUPLICATE} of word {NGRAM}-grams",
+    }
     (OUT / "overlap.json").write_text(json.dumps(report, indent=1))
     volume.commit()
     print(json.dumps({k: v if not isinstance(v, list) else len(v) for k, v in report.items()}), flush=True)

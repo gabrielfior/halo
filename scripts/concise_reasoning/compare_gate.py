@@ -20,8 +20,11 @@ def _records(path: str) -> list[dict]:
 
 def main() -> None:
     base = _records(sys.argv[1])
-    rows = {f"base+{c}" if c != "plain" else "base": [r for r in base if r["cond"] == c]
-            for c in ("plain", "hint", "brief_system") if any(r["cond"] == c for r in base)}
+    rows = {
+        f"base+{c}" if c != "plain" else "base": [r for r in base if r["cond"] == c]
+        for c in ("plain", "hint", "brief_system")
+        if any(r["cond"] == c for r in base)
+    }
     for path in sys.argv[2:]:
         rows[Path(path).stem] = [r for r in _records(path) if r["cond"] == "plain"]
     outcomes = defaultdict(list)
@@ -33,9 +36,11 @@ def main() -> None:
         for source in ("math500", "gsm8k"):
             rs = [r for r in records if r["source"] == source]
             on_solved = [r["think_tokens"] for r in rs if r["id"] in solved]
-            print(f"{name:22s} {source:8s} {sum(r['correct'] for r in rs) / len(rs):6.3f} "
-                  f"{sum(r['think_tokens'] for r in rs) / len(rs):10.0f} "
-                  f"{sum(on_solved) / len(on_solved):18.0f} {sum(r['truncated'] for r in rs) / len(rs):6.3f}")
+            print(
+                f"{name:22s} {source:8s} {sum(r['correct'] for r in rs) / len(rs):6.3f} "
+                f"{sum(r['think_tokens'] for r in rs) / len(rs):10.0f} "
+                f"{sum(on_solved) / len(on_solved):18.0f} {sum(r['truncated'] for r in rs) / len(rs):6.3f}"
+            )
 
 
 if __name__ == "__main__":

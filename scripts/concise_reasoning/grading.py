@@ -25,8 +25,19 @@ def last_boxed(text: str) -> str | None:
 def normalize(ans: str) -> str:
     ans = ans.strip().strip("$").strip()
     ans = re.sub(r"\\text\{([^}]*)\}", r"\1", ans)
-    for old, new in (("\\left", ""), ("\\right", ""), ("\\!", ""), ("\\,", ""), ("dfrac", "frac"), ("tfrac", "frac"),
-                     ("^\\circ", ""), ("^{\\circ}", ""), ("\\%", ""), ("%", ""), (" ", "")):
+    for old, new in (
+        ("\\left", ""),
+        ("\\right", ""),
+        ("\\!", ""),
+        ("\\,", ""),
+        ("dfrac", "frac"),
+        ("tfrac", "frac"),
+        ("^\\circ", ""),
+        ("^{\\circ}", ""),
+        ("\\%", ""),
+        ("%", ""),
+        (" ", ""),
+    ):
         ans = ans.replace(old, new)
     ans = ans.rstrip(".")
     try:

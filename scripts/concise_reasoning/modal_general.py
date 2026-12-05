@@ -34,7 +34,7 @@ data_image = (
 vllm_image = (
     modal.Image.from_registry(VLLM_IMAGE)
     .entrypoint([])
-    .run_commands("ln -sf \"$(command -v python3)\" /usr/local/bin/python")
+    .run_commands('ln -sf "$(command -v python3)" /usr/local/bin/python')
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
     .add_local_python_source("grading")
@@ -43,19 +43,27 @@ vllm_image = (
 
 @app.function(image=data_image, volumes={"/vol": volume}, timeout=1800)
 def prepare() -> dict:
-    from datasets import load_dataset
+    from datasets import load_dataset  # noqa: PLC0415
 
     OUT.mkdir(parents=True, exist_ok=True)
-    ifeval = [{"id": f"ifeval-{r['key']}", "source": "ifeval", "problem": r["prompt"], "doc": dict(r)}
-              for r in load_dataset("google/IFEval", split="train")]
+    ifeval = [
+        {"id": f"ifeval-{r['key']}", "source": "ifeval", "problem": r["prompt"], "doc": dict(r)}
+        for r in load_dataset("google/IFEval", split="train")
+    ]
     mmlu = list(load_dataset("TIGER-Lab/MMLU-Pro", split="test"))
     random.Random(1234).shuffle(mmlu)
     mmlu_pro = []
     for r in mmlu[:N_MMLU_PRO]:
         options = "\n".join(f"{LETTERS[i]}. {o}" for i, o in enumerate(r["options"]))
-        mmlu_pro.append({"id": f"mmlu-pro-{r['question_id']}", "source": "mmlu_pro", "category": r["category"],
-                         "problem": f"{r['question']}\n\n{options}\n\nPut the letter of the correct option in "
-                                    "\\boxed{}.", "answer": r["answer"]})
+        mmlu_pro.append(
+            {
+                "id": f"mmlu-pro-{r['question_id']}",
+                "source": "mmlu_pro",
+                "category": r["category"],
+                "problem": f"{r['question']}\n\n{options}\n\nPut the letter of the correct option in \\boxed{{}}.",
+                "answer": r["answer"],
+            }
+        )
     rows = ifeval + mmlu_pro
     (OUT / "items.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     volume.commit()
@@ -64,25 +72,34 @@ def prepare() -> dict:
 
 @app.function(image=vllm_image, gpu="H200", volumes={"/vol": volume}, timeout=3 * 3600)
 def generate(model: str, name: str, seed: int = 0) -> str:
-    from vllm import LLM, SamplingParams
+    from vllm import LLM, SamplingParams  # noqa: PLC0415
 
     volume.reload()
     items = [json.loads(line) for line in (OUT / "items.jsonl").read_text().splitlines()]
-    llm = LLM(model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN,
-              seed=seed)
+    llm = LLM(
+        model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN, seed=seed
+    )
     tok = llm.get_tokenizer()
     end_think = tok.convert_tokens_to_ids("[/THINK]")
-    params = SamplingParams(temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 2048, seed=seed,
-                            skip_special_tokens=False)
+    params = SamplingParams(
+        temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 2048, seed=seed, skip_special_tokens=False
+    )
     outputs = llm.chat([[{"role": "user", "content": it["problem"]}] for it in items], params)
     records = []
     for it, out in zip(items, outputs, strict=True):
         ids = list(out.outputs[0].token_ids)
         closed = end_think in ids
         think = ids.index(end_think) if closed else len(ids)
-        response = tok.decode(ids[think + 1:], skip_special_tokens=True).strip() if closed else ""
-        record = {"id": it["id"], "source": it["source"], "tokens": len(ids), "think_tokens": think,
-                  "closed": closed, "truncated": out.outputs[0].finish_reason == "length", "response": response}
+        response = tok.decode(ids[think + 1 :], skip_special_tokens=True).strip() if closed else ""
+        record = {
+            "id": it["id"],
+            "source": it["source"],
+            "tokens": len(ids),
+            "think_tokens": think,
+            "closed": closed,
+            "truncated": out.outputs[0].finish_reason == "length",
+            "response": response,
+        }
         if it["source"] == "mmlu_pro":
             record["correct"] = (last_boxed(response) or "").strip().strip("()") == it["answer"]
         records.append(record)
@@ -94,7 +111,7 @@ def generate(model: str, name: str, seed: int = 0) -> str:
 
 @app.function(image=data_image, volumes={"/vol": volume}, timeout=1800)
 def grade(path: str) -> dict:
-    from lm_eval.tasks.ifeval.utils import process_results
+    from lm_eval.tasks.ifeval.utils import process_results  # noqa: PLC0415
 
     volume.reload()
     docs = {json.loads(line)["id"]: json.loads(line) for line in (OUT / "items.jsonl").read_text().splitlines()}
@@ -109,9 +126,12 @@ def grade(path: str) -> dict:
     summary = {}
     for source in ("ifeval", "mmlu_pro"):
         rs = [r for r in records if r["source"] == source]
-        summary[source] = {"n": len(rs), "accuracy": round(sum(r["correct"] for r in rs) / len(rs), 4),
-                           "mean_think_tokens": round(sum(r["think_tokens"] for r in rs) / len(rs), 1),
-                           "truncated": round(sum(r["truncated"] for r in rs) / len(rs), 4)}
+        summary[source] = {
+            "n": len(rs),
+            "accuracy": round(sum(r["correct"] for r in rs) / len(rs), 4),
+            "mean_think_tokens": round(sum(r["think_tokens"] for r in rs) / len(rs), 1),
+            "truncated": round(sum(r["truncated"] for r in rs) / len(rs), 4),
+        }
     ifeval = [x for r in records if r["source"] == "ifeval" for x in r["instruction_strict"]]
     summary["ifeval"]["instruction_level_strict"] = round(sum(ifeval) / len(ifeval), 4)
     return summary
@@ -119,6 +139,7 @@ def grade(path: str) -> dict:
 
 @app.local_entrypoint()
 def main(seed: int = 0) -> None:
-    for name, path in zip(("base", "trained"), generate.starmap([(BASE, "base", seed), (TRAINED, "trained", seed)]),
-                          strict=True):
+    for name, path in zip(
+        ("base", "trained"), generate.starmap([(BASE, "base", seed), (TRAINED, "trained", seed)]), strict=True
+    ):
         print(name, json.dumps(grade.remote(path)), flush=True)

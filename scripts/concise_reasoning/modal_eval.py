@@ -13,7 +13,7 @@ from pathlib import Path
 import modal
 
 BASE = "mistralai/Ministral-3-8B-Reasoning-2512"
-TRAINED = "/vol/pairs/run2/merged-80"   # published as gabrielfior/Ministral-3-8B-Reasoning-Concise
+TRAINED = "/vol/pairs/run2/merged-80"  # published as gabrielfior/Ministral-3-8B-Reasoning-Concise
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 HERE = Path(__file__).parent
 RESULTS = Path("/vol/eval/results")
@@ -23,7 +23,7 @@ volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, ver
 image = (
     modal.Image.from_registry(VLLM_IMAGE)
     .entrypoint([])
-    .run_commands("ln -sf \"$(command -v python3)\" /usr/local/bin/python")
+    .run_commands('ln -sf "$(command -v python3)" /usr/local/bin/python')
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
     .add_local_file(HERE / "eval_concise.py", "/eval/eval_concise.py")
@@ -35,8 +35,18 @@ image = (
 def run(model: str, seed: int, hint: bool, name: str, limit: int = 0) -> str:
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{name}-seed{seed}{'-hint' if hint else ''}.jsonl"
-    cmd = ["python", "/eval/eval_concise.py", "--model", model, "--seed", str(seed), "--out", str(out),
-           *(["--hint"] if hint else []), *(["--limit", str(limit)] if limit else [])]
+    cmd = [
+        "python",
+        "/eval/eval_concise.py",
+        "--model",
+        model,
+        "--seed",
+        str(seed),
+        "--out",
+        str(out),
+        *(["--hint"] if hint else []),
+        *(["--limit", str(limit)] if limit else []),
+    ]
     proc = subprocess.run(cmd, cwd="/eval", capture_output=True, text=True)
     volume.commit()
     if proc.returncode:

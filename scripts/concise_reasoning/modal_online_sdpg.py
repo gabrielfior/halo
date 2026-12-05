@@ -35,7 +35,7 @@ CONFIG = "examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise.yaml
 MODEL = "mistralai/Ministral-3-8B-Reasoning-2512"
 VLLM_SITE = "/opt/vllm-env/site"
 VLLM_PY = "/opt/vllm-env/venv/bin/python"
-RUN_DIR = Path("/vol/online/run3")   # run: v1, the released step 1; run2: the gated v2
+RUN_DIR = Path("/vol/online/run3")  # run: v1, the released step 1; run2: the gated v2
 SMOKE_DIR = Path("/vol/online/smoke")
 # A step generates and trains on 48 prompts; no log line for this long means a hang, not a slow step.
 STALL_SECONDS = 45 * 60
@@ -46,29 +46,33 @@ REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/src")
 
 app = modal.App("concise-reasoning-online-sdpg")
 volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, version=2)
-data_image = modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source(
-    "grading"
+data_image = (
+    modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source("grading")
 )
 image = (
     modal.Image.from_registry(TRAIN_IMAGE)
     .entrypoint([])
-    .dockerfile_commands([
-        f"COPY --from={VLLM_IMAGE} /usr/local/lib/python3.12/dist-packages {VLLM_SITE}",
-        f"COPY --from={VLLM_IMAGE} /opt/vllm_patches /opt/vllm_patches",
-        f"COPY --from={VLLM_IMAGE} /opt/nccl_compat /opt/nccl_compat",
-    ])
+    .dockerfile_commands(
+        [
+            f"COPY --from={VLLM_IMAGE} /usr/local/lib/python3.12/dist-packages {VLLM_SITE}",
+            f"COPY --from={VLLM_IMAGE} /opt/vllm_patches /opt/vllm_patches",
+            f"COPY --from={VLLM_IMAGE} /opt/nccl_compat /opt/nccl_compat",
+        ]
+    )
     # A venv without the system site keeps the training image's torch and transformers out of the server.
     .run_commands(
         "python3 -m venv --without-pip /opt/vllm-env/venv",
         f"echo {VLLM_SITE} > /opt/vllm-env/venv/lib/python3.12/site-packages/vllm_site.pth",
     )
-    .env({
-        "HF_HOME": "/vol/hf",
-        "HALO_IN_CONTAINER": "1",
-        "HF_DATASETS_CACHE": "/tmp/halo/hf/datasets",
-        "TMPDIR": "/tmp/halo/tmp",
-        "HALO_DATA_ROOT": "/tmp/halo",
-    })
+    .env(
+        {
+            "HF_HOME": "/vol/hf",
+            "HALO_IN_CONTAINER": "1",
+            "HF_DATASETS_CACHE": "/tmp/halo/hf/datasets",
+            "TMPDIR": "/tmp/halo/tmp",
+            "HALO_DATA_ROOT": "/tmp/halo",
+        }
+    )
     .add_local_dir(REPO / "halo", "/src/halo", ignore=["**/__pycache__"])
     .add_local_dir(REPO / "scripts", "/src/scripts", ignore=["**/__pycache__"])
     .add_local_dir(REPO / "examples", "/src/examples")
@@ -86,10 +90,24 @@ SERVER_ENV = {
     "CUDA_VISIBLE_DEVICES": "0",
 }
 SERVER_ARGS = [
-    "--host", "127.0.0.1", "--port", "8000",
-    "--config-format", "hf", "--load-format", "hf", "--tokenizer-mode", "hf", "--max-model-len", "16384",
-    "--weight-transfer-config", '{"backend":"nccl"}', "--return-tokens-as-token-ids",
-    "--logprobs-mode", "processed_logprobs", "--enable-prefix-caching",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8000",
+    "--config-format",
+    "hf",
+    "--load-format",
+    "hf",
+    "--tokenizer-mode",
+    "hf",
+    "--max-model-len",
+    "16384",
+    "--weight-transfer-config",
+    '{"backend":"nccl"}',
+    "--return-tokens-as-token-ids",
+    "--logprobs-mode",
+    "processed_logprobs",
+    "--enable-prefix-caching",
 ]
 # As docker/nccl_pin.py resolves it: importing torch first maps the wheel's copy that each process then uses.
 NCCL_VERSION = (
@@ -106,10 +124,10 @@ def _key(text: str) -> str:
 @app.function(image=data_image, volumes={"/vol": volume}, timeout=3600)
 def prepare_prompts(n_math: int = 3000, n_gsm8k: int = 2000, n_ifeval: int = 1500, n_arc: int = 1500) -> dict:
     """Easy and medium prompts of three domains, every eval prompt removed, shuffled into /vol/online/prompts.jsonl."""
-    import random
+    import random  # noqa: PLC0415
 
-    from datasets import concatenate_datasets, load_dataset
-    from grading import last_boxed
+    from datasets import concatenate_datasets, load_dataset  # noqa: PLC0415
+    from grading import last_boxed  # noqa: PLC0415
 
     eval_keys = {_key(r["problem"]) for r in load_dataset("HuggingFaceH4/MATH-500", split="test")}
     eval_keys |= {_key(r["question"]) for r in load_dataset("openai/gsm8k", "main", split="test")}
@@ -121,25 +139,52 @@ def prepare_prompts(n_math: int = 3000, n_gsm8k: int = 2000, n_ifeval: int = 150
     math = load_dataset("DigitalLearningGmbH/MATH-lighteval", split="train").shuffle(seed=0)
     math_rows = [
         {"id": f"math-train-{i}", "source": "math", "prompt": r["problem"], "answer": last_boxed(r["solution"])}
-        for i, r in enumerate(math) if r["level"] != "Level 5"
+        for i, r in enumerate(math)
+        if r["level"] != "Level 5"
     ]
     rows += [r for r in math_rows if r["answer"]][:n_math]
     gsm = load_dataset("openai/gsm8k", "main", split="train").shuffle(seed=0).select(range(n_gsm8k))
-    rows += [{"id": f"gsm8k-train-{i}", "source": "gsm8k", "prompt": r["question"],
-              "answer": r["answer"].split("####")[-1].strip().replace(",", "")} for i, r in enumerate(gsm)]
+    rows += [
+        {
+            "id": f"gsm8k-train-{i}",
+            "source": "gsm8k",
+            "prompt": r["question"],
+            "answer": r["answer"].split("####")[-1].strip().replace(",", ""),
+        }
+        for i, r in enumerate(gsm)
+    ]
     ifeval = load_dataset("allenai/RLVR-IFeval", split="train").shuffle(seed=0).select(range(n_ifeval))
-    rows += [{"id": f"ifeval-train-{i}", "source": "ifeval", "prompt": r["messages"][0]["content"], "answer": ""}
-             for i, r in enumerate(ifeval)]
-    arc = concatenate_datasets([load_dataset("allenai/ai2_arc", c, split="train")
-                                for c in ("ARC-Challenge", "ARC-Easy")]).shuffle(seed=0).select(range(n_arc))
-    rows += [{"id": f"arc-train-{r['id']}", "source": "arc",
-              "prompt": r["question"] + "\n\n" + "\n".join(f"{label}. {text}" for label, text in
-                                                         zip(r["choices"]["label"], r["choices"]["text"],
-                                                             strict=True)) + CONCISE_ARC,
-              "answer": r["answerKey"]} for r in arc]
+    rows += [
+        {"id": f"ifeval-train-{i}", "source": "ifeval", "prompt": r["messages"][0]["content"], "answer": ""}
+        for i, r in enumerate(ifeval)
+    ]
+    arc = (
+        concatenate_datasets(
+            [load_dataset("allenai/ai2_arc", c, split="train") for c in ("ARC-Challenge", "ARC-Easy")]
+        )
+        .shuffle(seed=0)
+        .select(range(n_arc))
+    )
+    rows += [
+        {
+            "id": f"arc-train-{r['id']}",
+            "source": "arc",
+            "prompt": r["question"]
+            + "\n\n"
+            + "\n".join(
+                f"{label}. {text}" for label, text in zip(r["choices"]["label"], r["choices"]["text"], strict=True)
+            )
+            + CONCISE_ARC,
+            "answer": r["answerKey"],
+        }
+        for r in arc
+    ]
 
-    kept = [r for r in rows if _key(r["prompt"]) not in eval_keys and _key(r["prompt"].removesuffix(CONCISE_ARC))
-            not in eval_keys]
+    kept = [
+        r
+        for r in rows
+        if _key(r["prompt"]) not in eval_keys and _key(r["prompt"].removesuffix(CONCISE_ARC)) not in eval_keys
+    ]
     random.Random(0).shuffle(kept)
     out = Path("/vol/online/prompts.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -165,8 +210,9 @@ def check_config() -> str:
         "a, g, m, d = p.parse_dict(p.load_values()); "
         "print('parsed:', a.use_sdpg, a.sdpg_beta_base, g.beta, g.num_generations, g.max_steps, m.use_peft)"
     )
-    out = subprocess.run(["python", "-c", script], cwd="/src", env={**os.environ, "PYTHONPATH": "/src"},
-                         capture_output=True, text=True)
+    out = subprocess.run(
+        ["python", "-c", script], cwd="/src", env={**os.environ, "PYTHONPATH": "/src"}, capture_output=True, text=True
+    )
     report = f"exit {out.returncode}\n{out.stdout[-2000:]}\n{out.stderr[-4000:]}"
     print(report, flush=True)
     return report
@@ -180,9 +226,19 @@ def merge(run: str = "online/run", step: int = 0) -> str:
     latest = max((root / "checkpoints").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
     chosen = root / "checkpoints" / f"checkpoint-{step}" if step else latest
     out = subprocess.run(
-        ["python", "scripts/after_training/merge_peft_adapters.py", "--adapter_dir", str(chosen),
-         "--output_dir", str(root / f"merged-{chosen.name.split('-')[1]}")],
-        cwd="/src", env={**os.environ, "PYTHONPATH": "/src"}, capture_output=True, text=True)
+        [
+            "python",
+            "scripts/after_training/merge_peft_adapters.py",
+            "--adapter_dir",
+            str(chosen),
+            "--output_dir",
+            str(root / f"merged-{chosen.name.split('-')[1]}"),
+        ],
+        cwd="/src",
+        env={**os.environ, "PYTHONPATH": "/src"},
+        capture_output=True,
+        text=True,
+    )
     volume.commit()
     report = f"{chosen.name}: exit {out.returncode}\n{out.stdout[-1500:]}\n{out.stderr[-3000:]}"
     print(report, flush=True)
@@ -236,8 +292,13 @@ def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadl
             last_commit = time.time()
 
 
-@app.function(image=image, gpu=f"H200:{GPUS}", volumes={"/vol": volume}, timeout=10 * 3600,
-              retries=modal.Retries(max_retries=1, initial_delay=10.0))
+@app.function(
+    image=image,
+    gpu=f"H200:{GPUS}",
+    volumes={"/vol": volume},
+    timeout=10 * 3600,
+    retries=modal.Retries(max_retries=1, initial_delay=10.0),
+)
 def train(hours: float = 8.0, smoke: int = 0) -> int:
     """``smoke=1`` runs 2 full-length steps, saving after each, into a fresh smoke directory; ``smoke=2`` resumes
     that directory for a third step."""
@@ -259,8 +320,12 @@ def train(hours: float = 8.0, smoke: int = 0) -> int:
         return 0
 
     server_env = {**os.environ, **SERVER_ENV}
-    trainer_env = {**os.environ, "PYTHONPATH": "/src", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-                   "CUDA_VISIBLE_DEVICES": ",".join(str(i) for i in range(1, GPUS))}
+    trainer_env = {
+        **os.environ,
+        "PYTHONPATH": "/src",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        "CUDA_VISIBLE_DEVICES": ",".join(str(i) for i in range(1, GPUS)),
+    }
     # Both ends must load one libnccl, or the weight-transfer group hangs with no error.
     server_nccl, trainer_nccl = _nccl_version(VLLM_PY, server_env), _nccl_version("python3", trainer_env)
     print(f"NCCL server={server_nccl.strip()} trainer={trainer_nccl.strip()}", flush=True)
@@ -271,8 +336,13 @@ def train(hours: float = 8.0, smoke: int = 0) -> int:
     # `python -m` puts the working directory first on sys.path; the image's /workspace holds the real halo package,
     # which would shadow the /opt/nccl_compat shim the engine unpickles the trainer's ncclUniqueId through.
     Path("/tmp/halo/server-cwd").mkdir(parents=True, exist_ok=True)
-    server = subprocess.Popen([VLLM_PY, "-m", "vllm.entrypoints.cli.main", "serve", MODEL, *SERVER_ARGS],
-                              cwd="/tmp/halo/server-cwd", env=server_env, stdout=server_log, stderr=subprocess.STDOUT)
+    server = subprocess.Popen(
+        [VLLM_PY, "-m", "vllm.entrypoints.cli.main", "serve", MODEL, *SERVER_ARGS],
+        cwd="/tmp/halo/server-cwd",
+        env=server_env,
+        stdout=server_log,
+        stderr=subprocess.STDOUT,
+    )
     trainer_log = run_dir / "trainer.log"
     try:
         _wait_for_server(server, timeout=1800)

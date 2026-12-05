@@ -45,7 +45,7 @@ vllm_image = (
     modal.Image.from_registry(VLLM_IMAGE)
     .entrypoint([])
     # The image ships only `python3`; Modal reads the interpreter version through `python`.
-    .run_commands("ln -sf \"$(command -v python3)\" /usr/local/bin/python")
+    .run_commands('ln -sf "$(command -v python3)" /usr/local/bin/python')
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
     .add_local_python_source("grading")
@@ -54,19 +54,29 @@ vllm_image = (
 
 @app.function(image=data_image, volumes={"/vol": volume}, timeout=1800)
 def prepare_gate_data(n_math: int = 250, n_gsm8k: int = 250) -> int:
-    from datasets import load_dataset
+    from datasets import load_dataset  # noqa: PLC0415
 
     rows = []
     math = load_dataset("HuggingFaceH4/MATH-500", split="test").shuffle(seed=0).select(range(n_math))
     rows += [
-        {"id": f"math500-{r['unique_id']}", "source": "math500", "level": r["level"], "problem": r["problem"],
-         "answer": r["answer"]}
+        {
+            "id": f"math500-{r['unique_id']}",
+            "source": "math500",
+            "level": r["level"],
+            "problem": r["problem"],
+            "answer": r["answer"],
+        }
         for r in math
     ]
     gsm = load_dataset("openai/gsm8k", "main", split="test").shuffle(seed=0).select(range(n_gsm8k))
     rows += [
-        {"id": f"gsm8k-{i}", "source": "gsm8k", "level": 0, "problem": r["question"],
-         "answer": r["answer"].split("####")[-1].strip().replace(",", "")}
+        {
+            "id": f"gsm8k-{i}",
+            "source": "gsm8k",
+            "level": 0,
+            "problem": r["question"],
+            "answer": r["answer"].split("####")[-1].strip().replace(",", ""),
+        }
         for i, r in enumerate(gsm)
     ]
     out = Path("/vol/gate/problems.jsonl")
@@ -77,18 +87,21 @@ def prepare_gate_data(n_math: int = 250, n_gsm8k: int = 250) -> int:
 
 
 @app.function(image=vllm_image, gpu=GPU, volumes={"/vol": volume}, timeout=3 * 3600)
-def run_gate(model: str, conds: tuple[str, ...] = tuple(CONDITIONS), name: str = "", limit: int = 0,
-             seed: int = 0) -> dict:
-    from vllm import LLM, SamplingParams
+def run_gate(
+    model: str, conds: tuple[str, ...] = tuple(CONDITIONS), name: str = "", limit: int = 0, seed: int = 0
+) -> dict:
+    from vllm import LLM, SamplingParams  # noqa: PLC0415
 
     problems = [json.loads(line) for line in Path("/vol/gate/problems.jsonl").read_text().splitlines()]
     problems = problems[:limit] if limit else problems
-    llm = LLM(model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN,
-              seed=seed)
+    llm = LLM(
+        model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN, seed=seed
+    )
     tok = llm.get_tokenizer()
     end_think = tok.convert_tokens_to_ids("[/THINK]")
-    params = SamplingParams(n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=seed,
-                            skip_special_tokens=False)
+    params = SamplingParams(
+        n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=seed, skip_special_tokens=False
+    )
     records = []
     for cond in conds:
         system, hint = CONDITIONS[cond]
@@ -100,12 +113,22 @@ def run_gate(model: str, conds: tuple[str, ...] = tuple(CONDITIONS), name: str =
                 ids = list(comp.token_ids)
                 closed = end_think in ids
                 think_tokens = ids.index(end_think) if closed else len(ids)
-                answer = tok.decode(ids[think_tokens + 1:], skip_special_tokens=True) if closed else ""
-                records.append({
-                    "model": model, "cond": cond, "id": p["id"], "source": p["source"], "level": p["level"],
-                    "sample": k, "tokens": len(ids), "think_tokens": think_tokens, "closed": closed,
-                    "truncated": comp.finish_reason == "length", "correct": closed and is_correct(answer, p["answer"]),
-                })
+                answer = tok.decode(ids[think_tokens + 1 :], skip_special_tokens=True) if closed else ""
+                records.append(
+                    {
+                        "model": model,
+                        "cond": cond,
+                        "id": p["id"],
+                        "source": p["source"],
+                        "level": p["level"],
+                        "sample": k,
+                        "tokens": len(ids),
+                        "think_tokens": think_tokens,
+                        "closed": closed,
+                        "truncated": comp.finish_reason == "length",
+                        "correct": closed and is_correct(answer, p["answer"]),
+                    }
+                )
         # Saved after every condition, so a timeout keeps the conditions already run.
         out = Path(f"/vol/gate/{name or model.split('/')[-1]}.jsonl")
         out.write_text("".join(json.dumps(r) + "\n" for r in records))
@@ -143,8 +166,7 @@ def main(model: str = "", conds: str = "", name: str = "", limit: int = 0, seed:
     """No --model: the gate over both releases. --model: one model (a Hub id or a /vol path), e.g. a merged
     checkpoint, on the comma-separated --conds, saved as /vol/gate/<name>.jsonl."""
     if model:
-        summary = run_gate.remote(model, tuple(conds.split(",")) if conds else tuple(CONDITIONS), name, limit,
-                                  seed)
+        summary = run_gate.remote(model, tuple(conds.split(",")) if conds else tuple(CONDITIONS), name, limit, seed)
         for key, stats in summary.items():
             print(f"{key:20s} {stats}")
         return

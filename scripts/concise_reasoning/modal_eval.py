@@ -5,6 +5,7 @@ Each run is the eval's own command in Halo's public vLLM image on one H200; reco
 
     modal run --detach scripts/concise_reasoning/modal_eval.py                 # the trained model on the volume
     modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --seeds 0,1,2,3,4,5,6,7
+    modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --max-model-len 40960   # in ctx40960/
     modal run scripts/concise_reasoning/modal_eval.py --seeds 0 --limit 32    # smoke
 """
 
@@ -41,8 +42,11 @@ image = (
     timeout=3 * 3600,
     secrets=[modal.Secret.from_name("hf-gabrielfior")],
 )
-def run(model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", limit: int = 0) -> str:
+def run(
+    model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", limit: int = 0, max_model_len: int = 0
+) -> str:
     out_dir = RESULTS if eval_set == "eval" else RESULTS / eval_set
+    out_dir = out_dir / f"ctx{max_model_len}" if max_model_len else out_dir
     out_dir = out_dir / "smoke" if limit else out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{name}-seed{seed}{'-hint' if hint else ''}.jsonl"
@@ -58,6 +62,7 @@ def run(model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", li
         *(["--hint"] if hint else []),
         *(["--data", f"/vol/eval/{eval_set}.jsonl"] if eval_set != "eval" else []),
         *(["--limit", str(limit)] if limit else []),
+        *(["--max-model-len", str(max_model_len)] if max_model_len else []),
     ]
     proc = subprocess.run(cmd, cwd="/eval", capture_output=True, text=True)
     volume.commit()
@@ -67,10 +72,12 @@ def run(model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", li
 
 
 @app.local_entrypoint()
-def main(trained: str = TRAINED, seeds: str = "0,1,2", eval_set: str = "eval", limit: int = 0) -> None:
+def main(
+    trained: str = TRAINED, seeds: str = "0,1,2", eval_set: str = "eval", limit: int = 0, max_model_len: int = 0
+) -> None:
     rows = [(BASE, False, "base"), (BASE, True, "base"), (trained, False, "trained")]
-    jobs = [(m, int(s), h, n, eval_set, limit) for m, h, n in rows for s in seeds.split(",")]
-    # A small set runs in minutes; its hour cap keeps a stuck run from spending three.
-    fn = run if eval_set == "eval" else run.with_options(timeout=3600)
+    jobs = [(m, int(s), h, n, eval_set, limit, max_model_len) for m, h, n in rows for s in seeds.split(",")]
+    # A small set runs in minutes; its cap keeps a stuck run from spending three hours.
+    fn = run if eval_set == "eval" else run.with_options(timeout=2 * 3600 if max_model_len else 3600)
     for summary in fn.starmap(jobs):
         print(json.dumps(json.loads(summary)), flush=True)

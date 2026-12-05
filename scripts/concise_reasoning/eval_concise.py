@@ -22,8 +22,18 @@ from huggingface_hub import hf_hub_download
 from vllm import LLM, SamplingParams
 
 EVAL_DATASET = "gabrielfior/ministral3-concise-reasoning-eval"
-# Below the tower's query-scale start (16,384), vLLM's config.json and params.json routes agree.
 MAX_MODEL_LEN = 16384
+
+
+def _llama_4_scaling(model: str) -> dict:
+    """The tower's query scale as a vLLM override: the config.json route reads it only from params.json's field."""
+    path = Path(model) / "config.json" if Path(model).is_dir() else Path(hf_hub_download(model, "config.json"))
+    rope = json.loads(path.read_text())["text_config"]["rope_parameters"]
+    scale = {
+        "original_max_position_embeddings": rope["original_max_position_embeddings"],
+        "beta": rope["llama_4_scaling_beta"],
+    }
+    return {"text_config": {"llama_4_scaling": scale}}
 
 
 def _summarize(records: list[dict]) -> dict:
@@ -47,6 +57,9 @@ def main() -> None:
     parser.add_argument("--hint", action="store_true", help="append the brevity instruction to every problem")
     parser.add_argument("--data", default="", help="local eval.jsonl instead of the Hub dataset")
     parser.add_argument("--limit", type=int, default=0, help="score only the first N problems (a smoke test)")
+    parser.add_argument(
+        "--max-model-len", type=int, default=MAX_MODEL_LEN, help="context window; the reply gets all but 1,024"
+    )
     parser.add_argument("--out", default="", help="records JSONL (default: eval-<model>-seed<seed>[-hint].jsonl)")
     args = parser.parse_args()
 
@@ -58,13 +71,14 @@ def main() -> None:
         tokenizer_mode="hf",
         config_format="hf",
         load_format="hf",
-        max_model_len=MAX_MODEL_LEN,
+        max_model_len=args.max_model_len,
+        hf_overrides=_llama_4_scaling(args.model),
         seed=args.seed,
     )
     tok = llm.get_tokenizer()
     end_think = tok.convert_tokens_to_ids("[/THINK]")
     params = SamplingParams(
-        temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=args.seed, skip_special_tokens=False
+        temperature=0.7, top_p=0.95, max_tokens=args.max_model_len - 1024, seed=args.seed, skip_special_tokens=False
     )
     suffix = HINT_SUFFIX if args.hint else ""
     outputs = llm.chat([[{"role": "user", "content": p["problem"] + suffix}] for p in problems], params)

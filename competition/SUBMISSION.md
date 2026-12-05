@@ -47,6 +47,9 @@ Each point below gives the base model first, then the trained model:
 | IFEval prompt-level strict accuracy (seed 0 only, in-domain) | 0.7061 | 0.7745 |
 | IFEval instruction-level strict accuracy (seed 0 only, in-domain) | 0.7914 | 0.8309 |
 | MMLU-Pro accuracy, 1,000 test questions (seed 0 only) | 0.671 | 0.686 |
+| IFBench prompt-level loose accuracy, 300 prompts (3 seeds, held out) | 0.3244 | 0.3567 |
+| IFBench prompt-level strict accuracy, 300 prompts (3 seeds, held out) | 0.2544 | 0.3078 |
+| Reasoning tokens, IFBench (3 seeds) | 4468.4 | 1772.9 |
 | Accuracy, AIME 2024 and 2025, 60 problems (8 seeds) | 0.2437 | 0.4229 |
 | Accuracy, HMMT February 2025, 30 problems (8 seeds) | 0.0875 | 0.2125 |
 | Reasoning tokens, AIME 2024 and 2025 (8 seeds) | 13863.3 | 11447.4 |
@@ -103,8 +106,11 @@ verified-correct answers, updating only the attention layers. What this entry ad
 
 ## Limits
 
-- Tested on math (MATH, GSM8K), instruction following (IFEval) and knowledge (MMLU-Pro) only. Tool use, coding
-  and long-context tasks were not tested, and the IFEval and MMLU-Pro checks ran at one seed.
+- Tested on math (MATH, GSM8K), instruction following (IFEval, IFBench) and knowledge (MMLU-Pro) only. Tool use,
+  coding and long-context tasks were not tested, and the IFEval and MMLU-Pro checks ran at one seed.
+- IFBench is the held-out instruction-following check: Ai2's 58 constraint types, none of them in RLVR-IFeval, graded
+  by Ai2's own `evaluation_lib`, and the audit finds no overlap with any training file. Part of its gain is fewer
+  replies cut off at the context limit (8.6% to 3.9%).
 - Part of the accuracy gain is fewer replies cut off at the 16,384-token limit.
 - Both steps overshoot when trained longer: past the released checkpoints, the reasoning kept shrinking and
   accuracy fell. The released steps were picked by eval on MATH-500 and 250 GSM8K test problems, which the result's

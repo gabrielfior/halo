@@ -11,7 +11,8 @@
   "gate_math500_gsm8k": 500,
   "hard_aime_hmmt": 90,
   "general_ifeval_mmlu_pro": 1541,
-  "heldout_tools_json": 230
+  "heldout_tools_json": 230,
+  "ifbench": 300
  },
  "flagged": {
   "step1_v1 vs heldout_math_gsm8k": [
@@ -2894,6 +2895,10 @@
     "train_text": "You are a helpful assistant that answers in JSON. Here's the json schema you must adhere to:\n<schema>\n{\"title\": \"Machine Parts Inventory\", \"type\": \"object\", \"properties\": {\"partID\": {\"title\": \"Part ID\", \"type\": \"string\"}, \"partName\": {\"title\": \"Part Name\", \"type\": \"string\"}, \"quantityInStock\": {\"tit",
     "eval_text": "You are a helpful assistant that answers in JSON. Here's the json schema you must adhere to:\n<schema>\n{\"title\": \"AutomotivePartsInventory\", \"type\": \"object\", \"properties\": {\"partID\": {\"title\": \"Part ID\", \"type\": \"string\"}, \"partName\": {\"title\": \"Part Name\", \"type\": \"string\"}, \"vehiclesCompatible\": {"
    }
-  ]
+  ],
+  "step1_v1 vs ifbench": [],
+  "step1_hinted vs ifbench": [],
+  "step2_v1_pairs vs ifbench": [],
+  "step2_mix_prompts vs ifbench": []
  }
 }

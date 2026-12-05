@@ -1,0 +1,33 @@
+{
+ "benchmark": "IFBench test (allenai/IFBench, 300 prompts, 58 constraint types), graded by Ai2's evaluation_lib at commit 36e538d6",
+ "held_out": "decontamination.json finds no overlap between any training file and IFBench; RLVR-IFeval, used in step 1, has none of IFBench's constraint types",
+ "sampling": "temperature 0.7, top-p 0.95, 16,384-token context, seeds 0, 1, 2; answers graded after [/THINK]",
+ "base": {
+  "prompt_level_loose": 0.3244,
+  "prompt_level_strict": 0.2544,
+  "instruction_level_loose": 0.3527,
+  "instruction_level_strict": 0.2839,
+  "mean_think_tokens": 4468.4,
+  "truncated": 0.0856
+ },
+ "trained": {
+  "prompt_level_loose": 0.3567,
+  "prompt_level_strict": 0.3078,
+  "instruction_level_loose": 0.3847,
+  "instruction_level_strict": 0.3333,
+  "mean_think_tokens": 1772.9,
+  "truncated": 0.0389
+ },
+ "per_seed_prompt_level_loose": {
+  "base": [
+   0.3167,
+   0.3333,
+   0.3233
+  ],
+  "trained": [
+   0.3567,
+   0.3567,
+   0.3567
+  ]
+ }
+}

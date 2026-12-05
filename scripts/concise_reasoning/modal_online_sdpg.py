@@ -7,7 +7,7 @@ reaches no data-parallel replica); the trainer (this checkout, mounted at /src) 
 
     modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_prompts
     modal run scripts/concise_reasoning/modal_online_sdpg.py::check_config
-    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run run      # latest checkpoint -> merged/
+    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run run2 --step 0   # latest checkpoint -> merged-<step>/
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 1 --hours 1   # 2 full-length steps, saved
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 2 --hours 1   # resume them for a third
     modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 8
@@ -35,10 +35,12 @@ CONFIG = "examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise.yaml
 MODEL = "mistralai/Ministral-3-8B-Reasoning-2512"
 VLLM_SITE = "/opt/vllm-env/site"
 VLLM_PY = "/opt/vllm-env/venv/bin/python"
-RUN_DIR = Path("/vol/online/run")
+RUN_DIR = Path("/vol/online/run2")
 SMOKE_DIR = Path("/vol/online/smoke")
 # A step generates and trains on 48 prompts; no log line for this long means a hang, not a slow step.
 STALL_SECONDS = 45 * 60
+# KL to the base past this means the policy has left the release behind (the first run collapsed from 0.26 on).
+KL_STOP = 0.3
 # Inside the container the script sits alone at /root, and the checkout is mounted at /src.
 REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/src")
 
@@ -171,17 +173,18 @@ def check_config() -> str:
 
 
 @app.function(image=image, volumes={"/vol": volume}, cpu=8, memory=98304, timeout=3600)
-def merge(run: str = "run") -> str:
-    """Merge the latest adapter checkpoint of /vol/online/<run> into the base, as /vol/online/<run>/merged."""
+def merge(run: str = "run", step: int = 0) -> str:
+    """Merge checkpoint-<step> (the latest at 0) of /vol/online/<run> into the base, as merged-<step>/."""
     volume.reload()
     root = Path("/vol/online") / run
     latest = max((root / "checkpoints").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
+    chosen = root / "checkpoints" / f"checkpoint-{step}" if step else latest
     out = subprocess.run(
-        ["python", "scripts/after_training/merge_peft_adapters.py", "--adapter_dir", str(latest),
-         "--output_dir", str(root / "merged")],
+        ["python", "scripts/after_training/merge_peft_adapters.py", "--adapter_dir", str(chosen),
+         "--output_dir", str(root / f"merged-{chosen.name.split('-')[1]}")],
         cwd="/src", env={**os.environ, "PYTHONPATH": "/src"}, capture_output=True, text=True)
     volume.commit()
-    report = f"{latest.name}: exit {out.returncode}\n{out.stdout[-1500:]}\n{out.stderr[-3000:]}"
+    report = f"{chosen.name}: exit {out.returncode}\n{out.stdout[-1500:]}\n{out.stderr[-3000:]}"
     print(report, flush=True)
     return report
 
@@ -205,6 +208,12 @@ def _wait_for_server(server: subprocess.Popen, timeout: float) -> None:
     raise TimeoutError("vLLM server did not come up")
 
 
+def _last_kl(log: Path) -> float | None:
+    with log.open() as f:
+        values = re.findall(r"'kl': '([0-9.e+-]+)'", f.read()[-200_000:])
+    return float(values[-1]) if values else None
+
+
 def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadline: float, stop: threading.Event):
     """Kills the trainer past the deadline, on a stalled log or when the server dies; commits the volume meanwhile."""
     last_commit = time.time()
@@ -216,6 +225,8 @@ def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadl
             reason = f"no trainer output for {STALL_SECONDS // 60} min"
         elif server.poll() is not None:
             reason = f"vLLM server exited with {server.returncode}"
+        elif (kl := _last_kl(log)) is not None and kl > KL_STOP:
+            reason = f"KL to the base reached {kl:.3f} (> {KL_STOP})"
         if reason:
             print(f"watchdog: {reason}; stopping the trainer", flush=True)
             trainer.terminate()

@@ -35,7 +35,7 @@ CONFIG = "examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise.yaml
 MODEL = "mistralai/Ministral-3-8B-Reasoning-2512"
 VLLM_SITE = "/opt/vllm-env/site"
 VLLM_PY = "/opt/vllm-env/venv/bin/python"
-RUN_DIR = Path("/vol/online/run2")
+RUN_DIR = Path("/vol/online/run3")   # run: v1, the released step 1; run2: the gated v2
 SMOKE_DIR = Path("/vol/online/smoke")
 # A step generates and trains on 48 prompts; no log line for this long means a hang, not a slow step.
 STALL_SECONDS = 45 * 60

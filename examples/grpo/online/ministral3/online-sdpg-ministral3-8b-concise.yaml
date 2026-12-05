@@ -24,7 +24,7 @@ rewards:
   - source: accuracy   # the last \boxed{} equals the answer; blank on instruction-following rows, which score 0
 
 # --- GRPO (a guard here: most groups tie, and OPD carries the signal) ---
-beta: 0.05             # KL anchor to the base: the policy with its adapter disabled
+beta: 0.02             # KL anchor to the base: the policy with its adapter disabled
 num_iterations: 1
 epsilon: 0.2
 num_generations: 4
@@ -36,10 +36,10 @@ use_chunked_grpo_logprobs: true   # 131k vocabulary on long completions
 use_sdpg: true
 sdpg_hint_template: "\n\nThink efficiently: reason only as much as the problem needs. Do not restate the problem, do not re-check steps you are already sure of, and stop thinking as soon as you know the answer."
 sdpg_beta_base: 1.0
-# The teacher is the live policy given the rules, so distilling every row compounds: at 2e-5 the first run's
-# lengths fell from 2,600 to 430 tokens in 14 steps while accuracy fell. Gating on a positive advantage ties
-# each shortening to a completion that beat its group.
-opd_positive_advantage_only: true
+opd_positive_advantage_only: false   # distill every row: tied groups carry no advantage
+# The teacher is the live policy given the rules, so distillation compounds: the released step-1 model is
+# checkpoint-10 of this run. By step 15 lengths fell from 2,600 to 430 tokens and accuracy with them. Gating OPD on
+# a positive advantage at 1e-5 (opd_positive_advantage_only: true) held to step 25 and then collapsed the same way.
 
 # --- LoRA on the language model's attention projections only (Caveling trained attention alone) ---
 use_peft: true
@@ -54,7 +54,7 @@ max_steps: 150      # ~175 s a step on H200:4 fits 8 h; the launcher's deadline 
 gradient_checkpointing: true
 gradient_checkpointing_kwargs:
   use_reentrant: false
-learning_rate: 1.0e-05
+learning_rate: 2.0e-05
 lr_scheduler_type: cosine
 warmup_steps: 5
 

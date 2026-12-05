@@ -44,7 +44,7 @@ generation_max_prompt_length: 1024
 # --- Output ---
 output_dir: /vol/pairs/run2/checkpoints
 save_strategy: steps
-save_steps: 20
+save_steps: 20           # the released model is checkpoint-80, picked by eval
 save_total_limit: 20     # keep every checkpoint: the best is picked by eval
 save_only_model: true
 eval_strategy: steps

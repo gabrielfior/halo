@@ -202,6 +202,7 @@ EVAL_FILES = {
     "hard_aime_hmmt": "/vol/eval/hard.jsonl",
     "general_ifeval_mmlu_pro": "/vol/general/items.jsonl",
     "heldout_tools_json": "/vol/pairs/mix/heldout.jsonl",
+    "ifbench": "/vol/general/ifbench/items.jsonl",
 }
 
 

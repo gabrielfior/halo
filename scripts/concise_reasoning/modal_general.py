@@ -2,13 +2,16 @@
 
 Shortening the reasoning must not cost instruction following or knowledge. Generation runs in Halo's public vLLM
 image; IFEval is graded by lm-eval's IFEval checker (the official instruction checks) in a CPU image, and MMLU-Pro by
-the last \\boxed{} letter. One sample per item at the release's sampling, seed 0. Answers are graded after the
-reasoning ([/THINK]); an item whose reasoning never closes scores 0.
+the last \\boxed{} letter. IFBench (``--suite ifbench``, Ai2's 58 constraint types that no training row uses) is
+graded by Ai2's own evaluation_lib at a pinned commit. One sample per item at the release's sampling. Answers are
+graded after the reasoning ([/THINK]); an item whose reasoning never closes scores 0.
 
     modal run scripts/concise_reasoning/modal_general.py::prepare
     modal run --detach scripts/concise_reasoning/modal_general.py
     modal run scripts/concise_reasoning/modal_general.py --grade-only     # grade saved generations again
     modal run --detach scripts/concise_reasoning/modal_general.py --trained /vol/pairs/run4/merged-N --name v2 --no-base
+    modal run scripts/concise_reasoning/modal_general.py::prepare_ifbench
+    modal run --detach scripts/concise_reasoning/modal_general.py --suite ifbench --seed 0   # and seeds 1, 2
 """
 
 import json
@@ -25,12 +28,24 @@ MAX_MODEL_LEN = 16384
 N_MMLU_PRO = 1000
 LETTERS = "ABCDEFGHIJ"
 OUT = Path("/vol/general")
+IFBENCH_COMMIT = "36e538d6c7fd293a810c662db36f2e359f87855d"
 
 app = modal.App("concise-reasoning-general")
 volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, version=2)
 data_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install("datasets==5.0.1", "lm-eval[ifeval]==0.4.9", "transformers<5")  # lm-eval 0.4.9 imports a v4 class
+    .add_local_python_source("grading")
+)
+ifbench_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git")
+    .run_commands(
+        "git clone https://github.com/allenai/IFBench /ifbench",
+        f"cd /ifbench && git checkout {IFBENCH_COMMIT} && pip install --no-cache-dir .",
+        "python -c 'from ifbench import instructions_util as u; u.download_nltk_resources()'",
+    )
+    .env({"PYTHONPATH": "/ifbench"})
     .add_local_python_source("grading")
 )
 vllm_image = (
@@ -72,12 +87,28 @@ def prepare() -> dict:
     return {"ifeval": len(ifeval), "mmlu_pro": len(mmlu_pro)}
 
 
+@app.function(image=ifbench_image, volumes={"/vol": volume}, timeout=600)
+def prepare_ifbench() -> dict:
+    from ifbench import data_path  # noqa: PLC0415
+
+    rows = [json.loads(line) for line in Path(data_path()).read_text().splitlines()]
+    items = [{"id": f"ifbench-{r['key']}", "source": "ifbench", "problem": r["prompt"], "doc": r} for r in rows]
+    (OUT / "ifbench").mkdir(parents=True, exist_ok=True)
+    (OUT / "ifbench" / "items.jsonl").write_text("".join(json.dumps(r) + "\n" for r in items))
+    volume.commit()
+    return {"ifbench": len(items)}
+
+
+def _suite_dir(suite: str) -> Path:
+    return OUT if suite == "general" else OUT / suite
+
+
 @app.function(image=vllm_image, gpu="H200", volumes={"/vol": volume}, timeout=3 * 3600)
-def generate(model: str, name: str, seed: int = 0) -> str:
+def generate(model: str, name: str, seed: int = 0, suite: str = "general") -> str:
     from vllm import LLM, SamplingParams  # noqa: PLC0415
 
     volume.reload()
-    items = [json.loads(line) for line in (OUT / "items.jsonl").read_text().splitlines()]
+    items = [json.loads(line) for line in (_suite_dir(suite) / "items.jsonl").read_text().splitlines()]
     llm = LLM(
         model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN, seed=seed
     )
@@ -105,7 +136,7 @@ def generate(model: str, name: str, seed: int = 0) -> str:
         if it["source"] == "mmlu_pro":
             record["correct"] = (last_boxed(response) or "").strip().strip("()") == it["answer"]
         records.append(record)
-    path = OUT / f"{name}-seed{seed}.jsonl"
+    path = _suite_dir(suite) / f"{name}-seed{seed}.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in records))
     volume.commit()
     return str(path)
@@ -139,14 +170,62 @@ def grade(path: str) -> dict:
     return summary
 
 
+@app.function(image=ifbench_image, volumes={"/vol": volume}, timeout=1800)
+def grade_ifbench(path: str) -> dict:
+    """Prompt- and instruction-level accuracy, strict and loose, by Ai2's evaluation_lib; the paper reports
+    prompt-level loose."""
+    import evaluation_lib  # noqa: PLC0415
+
+    volume.reload()
+    docs = {
+        json.loads(line)["id"]: json.loads(line)["doc"]
+        for line in (OUT / "ifbench" / "items.jsonl").read_text().splitlines()
+    }
+    records = [json.loads(line) for line in Path(path).read_text().splitlines()]
+    summary = {"n": len(records)}
+    for mode, test in (
+        ("strict", evaluation_lib.test_instruction_following_strict),
+        ("loose", evaluation_lib.test_instruction_following_loose),
+    ):
+        prompt, inst = [], []
+        for r in records:
+            doc = docs[r["id"]]
+            inp = evaluation_lib.InputExample(
+                key=doc["key"], instruction_id_list=doc["instruction_id_list"], prompt=doc["prompt"], kwargs=doc["kwargs"]
+            )
+            out = test(inp, {doc["prompt"]: r["response"]})
+            r[f"correct_{mode}"] = out.follow_all_instructions
+            r[f"instructions_{mode}"] = out.follow_instruction_list
+            prompt.append(out.follow_all_instructions)
+            inst.extend(out.follow_instruction_list)
+        summary[f"prompt_level_{mode}"] = round(sum(prompt) / len(prompt), 4)
+        summary[f"instruction_level_{mode}"] = round(sum(inst) / len(inst), 4)
+    summary["mean_think_tokens"] = round(sum(r["think_tokens"] for r in records) / len(records), 1)
+    summary["truncated"] = round(sum(r["truncated"] for r in records) / len(records), 4)
+    Path(path).write_text("".join(json.dumps(r) + "\n" for r in records))
+    volume.commit()
+    return summary
+
+
 @app.local_entrypoint()
-def main(seed: int = 0, grade_only: bool = False, trained: str = TRAINED, name: str = "trained", base: bool = True) -> None:
+def main(
+    seed: int = 0,
+    grade_only: bool = False,
+    trained: str = TRAINED,
+    name: str = "trained",
+    base: bool = True,
+    suite: str = "general",
+) -> None:
     """--grade-only grades the generations already on the volume; --name keeps a candidate's records beside the
-    release's (``<name>-seed<s>.jsonl``), and --no-base skips the base row already on the volume."""
+    release's (``<name>-seed<s>.jsonl``), and --no-base skips the base row already on the volume. --suite ifbench
+    runs IFBench (records in /vol/general/ifbench/)."""
     rows = [(BASE, "base"), (trained, name)] if base else [(trained, name)]
     if grade_only:
-        paths = [str(OUT / f"{n}-seed{seed}.jsonl") for _, n in rows]
+        paths = [str(_suite_dir(suite) / f"{n}-seed{seed}.jsonl") for _, n in rows]
     else:
-        paths = generate.starmap([(m, n, seed) for m, n in rows])
+        # IFBench's 300 prompts take minutes; its cap keeps a stuck run from spending three hours.
+        fn = generate if suite == "general" else generate.with_options(timeout=3600)
+        paths = fn.starmap([(m, n, seed, suite) for m, n in rows])
+    grader = grade if suite == "general" else grade_ifbench
     for (_, n), path in zip(rows, paths, strict=True):
-        print(n, json.dumps(grade.remote(path)), flush=True)
+        print(n, json.dumps(grader.remote(path)), flush=True)

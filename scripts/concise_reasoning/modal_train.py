@@ -19,6 +19,8 @@ import modal
 GPUS = 1
 SCRIPT = "scripts/training/preference/dpo.py"
 CONFIG = "examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml"
+# Checkpoints stay on the volume; the released DPO run wrote /vol/pairs/run2.
+OUTPUT_DIR = "/vol/pairs/run3/checkpoints"
 # Inside the container the script sits alone at /root, and the checkout is mounted at /src.
 REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/src")
 
@@ -64,13 +66,21 @@ def checks() -> int:
     return code
 
 
-@app.function(image=image, gpu=f"H200:{GPUS}", volumes={"/vol": volume}, timeout=4 * 3600)
-def train(script: str, config: str, smoke: bool = False) -> int:
+@app.function(
+    image=image,
+    gpu=f"H200:{GPUS}",
+    volumes={"/vol": volume},
+    timeout=4 * 3600,
+    secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the model and data repos are private until the submission
+)
+def train(script: str, config: str, output_dir: str, smoke: bool = False) -> int:
     for d in ("/tmp/halo/hf/datasets", "/tmp/halo/tmp"):
         Path(d).mkdir(parents=True, exist_ok=True)
     launcher = ["python"] if GPUS == 1 else ["torchrun", f"--nproc_per_node={GPUS}"]
     extra = (
-        ["--max_steps=5", "--save_strategy=no", "--eval_strategy=no", "--output_dir=/tmp/halo/smoke"] if smoke else []
+        ["--max_steps=5", "--save_strategy=no", "--eval_strategy=no", "--output_dir=/tmp/halo/smoke"]
+        if smoke
+        else [f"--output_dir={output_dir}"]
     )
     cmd = [*launcher, script, config, *extra]
     print("$", " ".join(cmd), flush=True)
@@ -80,5 +90,5 @@ def train(script: str, config: str, smoke: bool = False) -> int:
 
 
 @app.local_entrypoint()
-def main(script: str = SCRIPT, config: str = CONFIG, smoke: bool = False) -> None:
-    print("exit:", train.remote(script, config, smoke))
+def main(script: str = SCRIPT, config: str = CONFIG, output_dir: str = OUTPUT_DIR, smoke: bool = False) -> None:
+    print("exit:", train.remote(script, config, output_dir, smoke))

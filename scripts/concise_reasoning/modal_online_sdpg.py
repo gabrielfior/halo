@@ -298,6 +298,7 @@ def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadl
     volumes={"/vol": volume},
     timeout=10 * 3600,
     retries=modal.Retries(max_retries=1, initial_delay=10.0),
+    secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the prompts dataset is private until the submission
 )
 def train(hours: float = 8.0, smoke: int = 0) -> int:
     """``smoke=1`` runs 2 full-length steps, saving after each, into a fresh smoke directory; ``smoke=2`` resumes

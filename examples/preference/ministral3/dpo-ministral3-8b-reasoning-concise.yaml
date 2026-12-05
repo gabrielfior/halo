@@ -6,11 +6,11 @@
 # Launch: modal run --detach scripts/concise_reasoning/modal_train.py (one H200)
 
 # --- Model ---
-model_name_or_path: /vol/online/run/merged-10    # step 1's pick (v1, step 10), merged
+model_name_or_path: gabrielfior/Ministral-3-8B-Reasoning-Concise-Step1   # step 1 (checkpoint 10), merged
 use_liger_kernel: false
 
 # --- Dataset ---
-dataset: /vol/pairs/train.jsonl
+dataset: gabrielfior/ministral3-concise-reasoning-train:step2_pairs   # scripts/concise_reasoning/modal_pairs.py
 test_size: 0.02
 
 # --- DPO ---
@@ -42,7 +42,7 @@ max_length: 9216
 generation_max_prompt_length: 1024
 
 # --- Output ---
-output_dir: /vol/pairs/run2/checkpoints
+output_dir: checkpoints/dpo-ministral3-8b-reasoning-concise
 save_strategy: steps
 save_steps: 20           # the released model is checkpoint-80, picked by eval
 save_total_limit: 20     # keep every checkpoint: the best is picked by eval

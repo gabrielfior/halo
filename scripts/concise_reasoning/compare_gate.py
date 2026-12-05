@@ -21,7 +21,7 @@ def _records(path: str) -> list[dict]:
 def main() -> None:
     base = _records(sys.argv[1])
     rows = {f"base+{c}" if c != "plain" else "base": [r for r in base if r["cond"] == c]
-            for c in ("plain", "hint", "brief_system")}
+            for c in ("plain", "hint", "brief_system") if any(r["cond"] == c for r in base)}
     for path in sys.argv[2:]:
         rows[Path(path).stem] = [r for r in _records(path) if r["cond"] == "plain"]
     outcomes = defaultdict(list)

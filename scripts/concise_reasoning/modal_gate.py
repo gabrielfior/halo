@@ -77,16 +77,17 @@ def prepare_gate_data(n_math: int = 250, n_gsm8k: int = 250) -> int:
 
 
 @app.function(image=vllm_image, gpu=GPU, volumes={"/vol": volume}, timeout=3 * 3600)
-def run_gate(model: str, conds: tuple[str, ...] = tuple(CONDITIONS), name: str = "", limit: int = 0) -> dict:
+def run_gate(model: str, conds: tuple[str, ...] = tuple(CONDITIONS), name: str = "", limit: int = 0,
+             seed: int = 0) -> dict:
     from vllm import LLM, SamplingParams
 
     problems = [json.loads(line) for line in Path("/vol/gate/problems.jsonl").read_text().splitlines()]
     problems = problems[:limit] if limit else problems
     llm = LLM(model=model, tokenizer_mode="hf", config_format="hf", load_format="hf", max_model_len=MAX_MODEL_LEN,
-              seed=0)
+              seed=seed)
     tok = llm.get_tokenizer()
     end_think = tok.convert_tokens_to_ids("[/THINK]")
-    params = SamplingParams(n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=0,
+    params = SamplingParams(n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_MODEL_LEN - 1024, seed=seed,
                             skip_special_tokens=False)
     records = []
     for cond in conds:
@@ -138,11 +139,12 @@ def _summarize(records: list[dict]) -> dict:
 
 
 @app.local_entrypoint()
-def main(model: str = "", conds: str = "", name: str = "", limit: int = 0) -> None:
+def main(model: str = "", conds: str = "", name: str = "", limit: int = 0, seed: int = 0) -> None:
     """No --model: the gate over both releases. --model: one model (a Hub id or a /vol path), e.g. a merged
     checkpoint, on the comma-separated --conds, saved as /vol/gate/<name>.jsonl."""
     if model:
-        summary = run_gate.remote(model, tuple(conds.split(",")) if conds else tuple(CONDITIONS), name, limit)
+        summary = run_gate.remote(model, tuple(conds.split(",")) if conds else tuple(CONDITIONS), name, limit,
+                                  seed)
         for key, stats in summary.items():
             print(f"{key:20s} {stats}")
         return

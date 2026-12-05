@@ -1,0 +1,54 @@
+# Concise reasoning, step 2 of 2 (Caveling 2 Mini's recipe) — Ministral 3 8B Reasoning, for the White Circle Halo
+# Competition. DPO on verified pairs: both replies correct, the shorter reasoning chosen, the longer rejected
+# (scripts/concise_reasoning/modal_pairs.py, sampled from the step-1 model with no hint). LoRA on the step-1 merge,
+# so the reference is the step-1 model itself (the adapter disabled).
+# See agent-docs/training-methods/preference/dpo.md.
+# Launch: modal run --detach scripts/concise_reasoning/modal_train.py (one H200)
+
+# --- Model ---
+model_name_or_path: /vol/online/run/merged-10    # step 1's pick (v1, step 10), merged
+use_liger_kernel: false
+
+# --- Dataset ---
+dataset: /vol/pairs/train.jsonl
+test_size: 0.02
+
+# --- DPO ---
+beta: 0.1
+loss_type: sigmoid
+
+# --- LoRA on the language model's attention projections only (Caveling trained attention alone) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|o_proj)'
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1
+gradient_accumulation_steps: 16
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 5.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 10
+
+# --- Sequence Lengths (replies are capped at 8,192 tokens at sampling) ---
+max_length: 9216
+generation_max_prompt_length: 1024
+
+# --- Output ---
+output_dir: /vol/pairs/run/checkpoints
+save_strategy: steps
+save_steps: 25
+save_total_limit: 20     # keep every checkpoint: the best is picked by eval
+save_only_model: true
+eval_strategy: steps
+eval_steps: 25
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none

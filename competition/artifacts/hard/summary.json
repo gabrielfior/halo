@@ -1,0 +1,143 @@
+{
+ "seeds": {
+  "base": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "base+instruction": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "trained": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ]
+ },
+ "base_solved_every_seed": 9,
+ "base/aime": {
+  "n": 60,
+  "accuracy_mean": 0.2437,
+  "accuracy_by_seed": [
+   0.2333,
+   0.2667,
+   0.25,
+   0.2167,
+   0.2333,
+   0.2833,
+   0.2333,
+   0.2333
+  ],
+  "think_tokens": 13863.3,
+  "total_tokens": 14105.2,
+  "think_tokens_on_base_solved": 8360.2,
+  "truncated": 0.7542
+ },
+ "base/hmmt": {
+  "n": 30,
+  "accuracy_mean": 0.0875,
+  "accuracy_by_seed": [
+   0.0667,
+   0.1,
+   0.1,
+   0.1,
+   0.0667,
+   0.1,
+   0.1,
+   0.0667
+  ],
+  "think_tokens": 14720.2,
+  "total_tokens": 14794.0,
+  "think_tokens_on_base_solved": 9474.6,
+  "truncated": 0.9
+ },
+ "base+instruction/aime": {
+  "n": 60,
+  "accuracy_mean": 0.3042,
+  "accuracy_by_seed": [
+   0.3167,
+   0.2833,
+   0.3,
+   0.2833,
+   0.3167,
+   0.3,
+   0.35,
+   0.2833
+  ],
+  "think_tokens": 13048.9,
+  "total_tokens": 13281.7,
+  "think_tokens_on_base_solved": 6391.7,
+  "truncated": 0.6958
+ },
+ "base+instruction/hmmt": {
+  "n": 30,
+  "accuracy_mean": 0.1125,
+  "accuracy_by_seed": [
+   0.1,
+   0.1,
+   0.1,
+   0.1333,
+   0.1,
+   0.1,
+   0.1333,
+   0.1333
+  ],
+  "think_tokens": 14177.4,
+  "total_tokens": 14283.1,
+  "think_tokens_on_base_solved": 5012.1,
+  "truncated": 0.8625
+ },
+ "trained/aime": {
+  "n": 60,
+  "accuracy_mean": 0.4229,
+  "accuracy_by_seed": [
+   0.45,
+   0.4333,
+   0.35,
+   0.4667,
+   0.3667,
+   0.45,
+   0.45,
+   0.4167
+  ],
+  "think_tokens": 11447.4,
+  "total_tokens": 11730.5,
+  "think_tokens_on_base_solved": 3052.2,
+  "truncated": 0.5458
+ },
+ "trained/hmmt": {
+  "n": 30,
+  "accuracy_mean": 0.2125,
+  "accuracy_by_seed": [
+   0.1667,
+   0.2,
+   0.2667,
+   0.2,
+   0.1333,
+   0.2,
+   0.2333,
+   0.3
+  ],
+  "think_tokens": 13357.8,
+  "total_tokens": 13558.2,
+  "think_tokens_on_base_solved": 2174.9,
+  "truncated": 0.725
+ }
+}

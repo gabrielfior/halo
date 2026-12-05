@@ -1,0 +1,12 @@
+{
+ "candidates": 90,
+ "kept": 90,
+ "exact_duplicates": [],
+ "near_duplicates": [],
+ "by_source": {
+  "aime": 60,
+  "hmmt": 30
+ },
+ "training_prompts": 7981,
+ "near_duplicate_rule": "0.5 of word 8-grams"
+}

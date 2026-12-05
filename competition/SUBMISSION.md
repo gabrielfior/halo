@@ -47,6 +47,12 @@ Each point below gives the base model first, then the trained model:
 | IFEval prompt-level strict accuracy (seed 0 only) | 0.7061 | 0.7745 |
 | IFEval instruction-level strict accuracy (seed 0 only) | 0.7914 | 0.8309 |
 | MMLU-Pro accuracy, 1,000 test questions (seed 0 only) | 0.671 | 0.686 |
+| Accuracy, AIME 2024 and 2025, 60 problems (8 seeds) | 0.2437 | 0.4229 |
+| Accuracy, HMMT February 2025, 30 problems (8 seeds) | 0.0875 | 0.2125 |
+| Reasoning tokens, AIME 2024 and 2025 (8 seeds) | 13863.3 | 11447.4 |
+| Reasoning tokens, HMMT February 2025 (8 seeds) | 14720.2 | 13357.8 |
+| Share cut off at the 16k limit, AIME 2024 and 2025 (8 seeds) | 0.7542 | 0.5458 |
+| Share cut off at the 16k limit, HMMT February 2025 (8 seeds) | 0.9 | 0.725 |
 
 The base model told to think efficiently (`--hint`) scores below the trained model, again base row first:
 
@@ -99,6 +105,10 @@ verified-correct answers, updating only the attention layers. What this entry ad
 - Both steps overshoot when trained longer: past the released checkpoints, the reasoning kept shrinking and
   accuracy fell. The released steps were picked by eval on MATH-500 and 250 GSM8K test problems, which the result's
   eval set leaves out.
+- Competition math (AIME, HMMT) runs into the 16,384-token context. The base model is cut off on 75% of its AIME
+  replies and 90% of its HMMT replies, so those points mostly measure which model finishes in time. Whether shorter
+  reasoning costs accuracy there with a longer budget was not tested. HMMT's symbolic answers are graded by string
+  match, which undercounts both models alike. GPQA Diamond was not run, because it is gated on the Hub.
 - One model size (8B) only.
 
 ## Acknowledgment

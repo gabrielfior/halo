@@ -44,8 +44,8 @@ Each point below gives the base model first, then the trained model:
 | Total tokens per problem, MATH and GSM8K | 3657.2 | 1345.8 |
 | Share cut off at the context limit, MATH | 0.1129 | 0.0439 |
 | Share cut off at the context limit, GSM8K | 0.0131 | 0.0 |
-| IFEval prompt-level strict accuracy (seed 0 only) | 0.7061 | 0.7745 |
-| IFEval instruction-level strict accuracy (seed 0 only) | 0.7914 | 0.8309 |
+| IFEval prompt-level strict accuracy (seed 0 only, in-domain) | 0.7061 | 0.7745 |
+| IFEval instruction-level strict accuracy (seed 0 only, in-domain) | 0.7914 | 0.8309 |
 | MMLU-Pro accuracy, 1,000 test questions (seed 0 only) | 0.671 | 0.686 |
 | Accuracy, AIME 2024 and 2025, 60 problems (8 seeds) | 0.2437 | 0.4229 |
 | Accuracy, HMMT February 2025, 30 problems (8 seeds) | 0.0875 | 0.2125 |
@@ -115,6 +115,13 @@ verified-correct answers, updating only the attention layers. What this entry ad
   think efficiently (0.704), and HMMT drops from 0.458 to 0.392. Shorter reasoning costs accuracy on the hardest
   problems. HMMT's symbolic answers are graded by string
   match, which undercounts both models alike. GPQA Diamond was not run, because it is gated on the Hub.
+- IFEval is an in-domain check, not a held-out test. Step 1 trained on 1,500 prompts from `allenai/RLVR-IFeval`, which
+  uses IFEval's constraint types. IFEval's checks never graded them: step 1's reward is a boxed answer, these rows have
+  none and score 0 in every sample, so they only get the pull toward the model told to be brief. The audit
+  (`scripts/concise_reasoning/modal_eval_data.py::audit`, report in `competition/artifacts/decontamination.json`)
+  compares every training file with every eval set and finds no training prompt that is the same problem as an eval
+  item. 7 IFEval items share a constraint sentence with a training prompt; without them (534 items) IFEval reads
+  0.706 to 0.7753 at prompt level and 0.7908 to 0.8309 at instruction level, as reported.
 - One model size (8B) only.
 
 ## Acknowledgment

@@ -7,7 +7,7 @@ reaches no data-parallel replica); the trainer (this checkout, mounted at /src) 
 
     modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_prompts
     modal run scripts/concise_reasoning/modal_online_sdpg.py::check_config
-    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run run2 --step 0   # latest checkpoint -> merged-<step>/
+    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run run2 --step 0   # latest -> merged-<step>/
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 1 --hours 1   # 2 full-length steps, saved
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 2 --hours 1   # resume them for a third
     modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 8

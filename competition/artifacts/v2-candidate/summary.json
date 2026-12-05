@@ -1,17 +1,131 @@
 {
  "candidate": "v2: step 1 with per-prompt teacher hints (/vol/online/run3 checkpoint 10), then DPO on 2,086 mixed pairs without instruction following (/vol/pairs/run4)",
- "decision": "not released: no better than v1 on the gate and not shorter on held-out tools/JSON, the agreed replacement rule",
+ "decision": "not released: no better than v1 on the gate and not shorter on held-out tools/JSON, the agreed replacement rule; on the hard set at 40,960 tokens v2 is within seed noise of v1 (AIME 0.658 vs 0.646, HMMT 0.425 vs 0.392), which does not change the decision",
  "gate_plain_seeds_0_1": {
-  "v1_release_dpo2_ckpt80": {"math500_acc": [0.818, 0.824], "gsm8k_acc": [0.910, 0.912], "math500_think_base_solved": [1011, 1075], "gsm8k_think_base_solved": [222, 228]},
-  "v2_dpo_ckpt60": {"math500_acc": [0.814, 0.818], "gsm8k_acc": [0.914, 0.906], "math500_think_base_solved": [1093, 1174], "gsm8k_think_base_solved": [241, 272]},
-  "v2_dpo_ckpt128": {"math500_acc": [0.812, 0.804], "gsm8k_acc": [0.896, 0.898], "math500_think_base_solved": [984, 1063], "gsm8k_think_base_solved": [240, 242]},
-  "v2_dpo_ckpt100_seed0": {"math500_acc": 0.794, "gsm8k_acc": 0.906},
-  "v2_step1_only_seed0": {"math500_acc": 0.828, "gsm8k_acc": 0.928, "math500_think_base_solved": 1205, "gsm8k_think_base_solved": 262}
+  "v1_release_dpo2_ckpt80": {
+   "math500_acc": [
+    0.818,
+    0.824
+   ],
+   "gsm8k_acc": [
+    0.91,
+    0.912
+   ],
+   "math500_think_base_solved": [
+    1011,
+    1075
+   ],
+   "gsm8k_think_base_solved": [
+    222,
+    228
+   ]
+  },
+  "v2_dpo_ckpt60": {
+   "math500_acc": [
+    0.814,
+    0.818
+   ],
+   "gsm8k_acc": [
+    0.914,
+    0.906
+   ],
+   "math500_think_base_solved": [
+    1093,
+    1174
+   ],
+   "gsm8k_think_base_solved": [
+    241,
+    272
+   ]
+  },
+  "v2_dpo_ckpt128": {
+   "math500_acc": [
+    0.812,
+    0.804
+   ],
+   "gsm8k_acc": [
+    0.896,
+    0.898
+   ],
+   "math500_think_base_solved": [
+    984,
+    1063
+   ],
+   "gsm8k_think_base_solved": [
+    240,
+    242
+   ]
+  },
+  "v2_dpo_ckpt100_seed0": {
+   "math500_acc": 0.794,
+   "gsm8k_acc": 0.906
+  },
+  "v2_step1_only_seed0": {
+   "math500_acc": 0.828,
+   "gsm8k_acc": 0.928,
+   "math500_think_base_solved": 1205,
+   "gsm8k_think_base_solved": 262
+  }
  },
  "heldout_tools_json_seeds_0_1_2": {
-  "base": {"tools_acc": 0.102, "tools_think": 2103, "json_acc": 0.679, "json_think": 898},
-  "v1_release": {"tools_acc": 0.257, "tools_think": 484, "json_acc": 0.789, "json_think": 289},
-  "v2_dpo_ckpt60": {"tools_acc": 0.257, "tools_think": 501, "json_acc": 0.783, "json_think": 319},
-  "v2_dpo_ckpt128": {"tools_acc": 0.263, "tools_think": 516, "json_acc": 0.780, "json_think": 305}
+  "base": {
+   "tools_acc": 0.102,
+   "tools_think": 2103,
+   "json_acc": 0.679,
+   "json_think": 898
+  },
+  "v1_release": {
+   "tools_acc": 0.257,
+   "tools_think": 484,
+   "json_acc": 0.789,
+   "json_think": 289
+  },
+  "v2_dpo_ckpt60": {
+   "tools_acc": 0.257,
+   "tools_think": 501,
+   "json_acc": 0.783,
+   "json_think": 319
+  },
+  "v2_dpo_ckpt128": {
+   "tools_acc": 0.263,
+   "tools_think": 516,
+   "json_acc": 0.78,
+   "json_think": 305
+  }
+ },
+ "hard_ctx40960_seeds_0_3": {
+  "note": "v2 step 60 against v1's release and the base model, same 4 seeds; think_on_base_solved is over the 36 problems the base solves at every seed",
+  "base": {
+   "aime_acc": 0.6333,
+   "hmmt_acc": 0.4583,
+   "aime_think_on_base_solved": 15830,
+   "hmmt_think_on_base_solved": 18758
+  },
+  "v1_release": {
+   "aime_acc": 0.6458,
+   "hmmt_acc": 0.3917,
+   "aime_think_on_base_solved": 9280,
+   "hmmt_think_on_base_solved": 13821
+  },
+  "v2_dpo_ckpt60": {
+   "aime_acc": 0.6583,
+   "hmmt_acc": 0.425,
+   "aime_by_seed": [
+    0.7,
+    0.6167,
+    0.6667,
+    0.65
+   ],
+   "hmmt_by_seed": [
+    0.4667,
+    0.3667,
+    0.4667,
+    0.4
+   ],
+   "aime_think_on_base_solved": 10083,
+   "hmmt_think_on_base_solved": 11820,
+   "aime_truncated": 0.2583,
+   "hmmt_truncated": 0.3583
+  }
  }
 }

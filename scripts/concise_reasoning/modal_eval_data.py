@@ -7,6 +7,7 @@ is dropped, and the counts are reported.
 
     modal run scripts/concise_reasoning/modal_eval_data.py::build        # /vol/eval/eval.jsonl and overlap.json
     modal run scripts/concise_reasoning/modal_eval_data.py::build_hard   # /vol/eval/hard.jsonl and overlap-hard.json
+    modal run scripts/concise_reasoning/modal_eval_data.py::audit        # every training file against every eval set
 
 The hard set holds AIME 2024 and 2025 and HMMT February 2025, competition math where Caveling 2 Mini lost the most
 accuracy; --gpqa adds GPQA Diamond, gated on the Hub (the token must have accepted its terms).
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import modal
 from grading import last_boxed
+from overlap import RULE, OverlapIndex
 
 N_MATH = 1000
 NGRAM = 8
@@ -30,7 +32,7 @@ LETTERS = "ABCD"
 app = modal.App("concise-reasoning-eval-data")
 volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, version=2)
 image = (
-    modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source("grading")
+    modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source("grading", "overlap")
 )
 # GPQA is gated on the Hub: the user's token reads it once it has accepted the terms.
 hf_secret = modal.Secret.from_name("hf-gabrielfior")
@@ -173,3 +175,64 @@ def build_hard(gpqa: bool = False) -> dict:
             }
         )
     return _write_without_overlaps(items, "hard")
+
+
+def _texts(path: str) -> dict[str, str]:
+    """Item id -> prompt text of a jsonl file in any of the pipeline's row formats."""
+    out = {}
+    for n, line in enumerate(Path(path).read_text().splitlines()):
+        r = json.loads(line)
+        text = r.get("problem") or r.get("prompt") or r.get("messages")
+        if isinstance(text, list):
+            text = next(m["content"] for m in text if m["role"] == "user")
+        out[f"{r.get('id', n)}#{r.get('source', '')}"] = text
+    return out
+
+
+# Every prompt any released or candidate model trained on, against every set a reported number comes from.
+TRAINING_FILES = {
+    "step1_v1": "/vol/online/prompts.jsonl",
+    "step1_hinted": "/vol/online/prompts-hinted.jsonl",
+    "step2_v1_pairs": "/vol/pairs/train.jsonl",
+    "step2_mix_prompts": "/vol/pairs/mix/prompts.jsonl",
+}
+EVAL_FILES = {
+    "heldout_math_gsm8k": "/vol/eval/eval.jsonl",
+    "gate_math500_gsm8k": "/vol/gate/problems.jsonl",
+    "hard_aime_hmmt": "/vol/eval/hard.jsonl",
+    "general_ifeval_mmlu_pro": "/vol/general/items.jsonl",
+    "heldout_tools_json": "/vol/pairs/mix/heldout.jsonl",
+}
+
+
+@app.function(image=image, volumes={"/vol": volume}, timeout=3600, cpu=4)
+def audit() -> dict:
+    """Flags every training prompt that overlaps an eval item (overlap.RULE) into /vol/eval/decontamination.json."""
+    volume.reload()
+    training = {name: _texts(path) for name, path in TRAINING_FILES.items()}
+    report = {"rule": RULE, "training_rows": {n: len(t) for n, t in training.items()}, "eval_items": {}, "flagged": {}}
+    for eval_name, path in EVAL_FILES.items():
+        items = _texts(path)
+        report["eval_items"][eval_name] = len(items)
+        for train_name, texts in training.items():
+            index = OverlapIndex(items, list(texts.values()))
+            flagged = []
+            for train_id, text in texts.items():
+                found = index.find(text)
+                if found:
+                    flagged.append(
+                        {
+                            "train_id": train_id,
+                            "eval_id": found[0],
+                            "reason": found[1],
+                            "kind": found[2],
+                            "train_text": text[:300],
+                            "eval_text": items[found[0]][:300],
+                        }
+                    )
+            report["flagged"][f"{train_name} vs {eval_name}"] = flagged
+            kinds = {k: sum(f["kind"] == k for f in flagged) for k in ("duplicate", "sibling")}
+            print(f"{train_name} vs {eval_name}: {kinds}", flush=True)
+    (OUT / "decontamination.json").write_text(json.dumps(report, indent=1))
+    volume.commit()
+    return report

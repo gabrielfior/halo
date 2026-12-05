@@ -5,6 +5,8 @@ IFEval checks on the constraint types whose wording the two share; tool calls (n
 output (the parsed object equals the reference) from NousResearch/hermes-function-calling-v1, minus the tenth
 _is_held_out keeps for the eval. A prompt counts when at least MIN_CORRECT of SAMPLES replies are correct: the
 shortest correct reply by total tokens is chosen and the longest rejected, the chosen's reasoning no longer.
+The pairs leave out instruction following, since IFEval is a reported eval and these rows are graded by its checks,
+and every prompt the decontamination audit (modal_eval_data.py::audit) calls a duplicate of an eval item.
 
     modal run scripts/concise_reasoning/modal_pairs_mix.py::selftest       # the IFEval mapping on pass/fail replies
     modal run scripts/concise_reasoning/modal_pairs_mix.py::prepare
@@ -36,6 +38,7 @@ MIN_CORRECT = 3
 MIN_RATIO = 1.5
 MIN_GAP = 100
 N_IFEVAL = 3000
+EXCLUDED_SOURCES = frozenset({"ifeval"})
 MAX_PAIRS = {"math": 1000, "gsm8k": 400, "arc": 400, "ifeval": 800, "tools": 600, "json": 600}
 NGRAM = 8
 NEAR_DUPLICATE = 0.5
@@ -424,11 +427,15 @@ def build(shards: int, seed: int = 0) -> dict:
     """Grades every sample and writes OUT/train.jsonl, the pairs, capped per source by MAX_PAIRS."""
     volume.reload()
     rows = {json.loads(line)["id"]: json.loads(line) for line in (OUT / "prompts.jsonl").read_text().splitlines()}
+    audit = json.loads(Path("/vol/eval/decontamination.json").read_text())["flagged"]
+    duplicates = {f["train_id"].split("#")[0] for flags in audit.values() for f in flags if f["kind"] == "duplicate"}
     by_source: dict[str, list[dict]] = {}
     stats: dict[str, dict] = {}
     for shard in range(shards):
         for line in (OUT / f"samples-{shard}.jsonl").read_text().splitlines():
             rec = json.loads(line)
+            if rec["source"] in EXCLUDED_SOURCES or rec["id"] in duplicates:
+                continue
             row = rows[rec["id"]]
             s = stats.setdefault(rec["source"], {"prompts": 0, "samples": 0, "correct": 0, "reliable": 0, "pairs": 0})
             s["prompts"] += 1
@@ -479,7 +486,7 @@ def build(shards: int, seed: int = 0) -> dict:
     (OUT / "train.jsonl").write_text("".join(json.dumps(p) + "\n" for p in pairs))
     (OUT / "stats.json").write_text(json.dumps(stats, indent=1))
     volume.commit()
-    return {"pairs": len(pairs), **stats}
+    return {"pairs": len(pairs), "excluded_duplicates": sorted(duplicates & set(rows)), **stats}
 
 
 @app.function(image=train_image, volumes={"/vol": volume}, timeout=1800)

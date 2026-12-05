@@ -70,5 +70,7 @@ def run(model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", li
 def main(trained: str = TRAINED, seeds: str = "0,1,2", eval_set: str = "eval", limit: int = 0) -> None:
     rows = [(BASE, False, "base"), (BASE, True, "base"), (trained, False, "trained")]
     jobs = [(m, int(s), h, n, eval_set, limit) for m, h, n in rows for s in seeds.split(",")]
-    for summary in run.starmap(jobs):
+    # A small set runs in minutes; its hour cap keeps a stuck run from spending three.
+    fn = run if eval_set == "eval" else run.with_options(timeout=3600)
+    for summary in fn.starmap(jobs):
         print(json.dumps(json.loads(summary)), flush=True)

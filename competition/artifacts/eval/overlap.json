@@ -1,0 +1,43 @@
+{
+ "candidates": 2069,
+ "kept": 2039,
+ "exact_duplicates": [],
+ "near_duplicates": [
+  "math-test-49",
+  "math-test-86",
+  "math-test-102",
+  "math-test-164",
+  "math-test-191",
+  "math-test-203",
+  "math-test-250",
+  "math-test-288",
+  "math-test-331",
+  "math-test-378",
+  "math-test-384",
+  "math-test-389",
+  "math-test-428",
+  "math-test-435",
+  "math-test-472",
+  "math-test-483",
+  "math-test-515",
+  "math-test-531",
+  "math-test-578",
+  "math-test-614",
+  "math-test-652",
+  "math-test-672",
+  "math-test-729",
+  "math-test-733",
+  "math-test-930",
+  "math-test-935",
+  "math-test-1023",
+  "math-test-1054",
+  "math-test-1055",
+  "gsm8k-test-602"
+ ],
+ "by_source": {
+  "math": 971,
+  "gsm8k": 1068
+ },
+ "training_prompts": 7981,
+ "near_duplicate_rule": "0.5 of word 8-grams"
+}

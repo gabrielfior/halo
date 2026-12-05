@@ -36,7 +36,12 @@ vllm_image = (
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
     .add_local_python_source("grading")
 )
-train_image = modal.Image.from_registry(TRAIN_IMAGE).entrypoint([]).env({"HF_HOME": "/vol/hf"})
+train_image = (
+    modal.Image.from_registry(TRAIN_IMAGE)
+    .entrypoint([])
+    .env({"HF_HOME": "/vol/hf"})
+    .add_local_python_source("grading")
+)
 
 
 def _reply(text: str) -> dict:

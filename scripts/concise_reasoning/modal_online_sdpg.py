@@ -7,7 +7,7 @@ reaches no data-parallel replica); the trainer (this checkout, mounted at /src) 
 
     modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_prompts
     modal run scripts/concise_reasoning/modal_online_sdpg.py::check_config
-    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run run2 --step 0   # latest -> merged-<step>/
+    modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run online/run2   # latest
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 1 --hours 1   # 2 full-length steps, saved
     modal run scripts/concise_reasoning/modal_online_sdpg.py --smoke 2 --hours 1   # resume them for a third
     modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 8
@@ -173,10 +173,10 @@ def check_config() -> str:
 
 
 @app.function(image=image, volumes={"/vol": volume}, cpu=8, memory=98304, timeout=3600)
-def merge(run: str = "run", step: int = 0) -> str:
-    """Merge checkpoint-<step> (the latest at 0) of /vol/online/<run> into the base, as merged-<step>/."""
+def merge(run: str = "online/run", step: int = 0) -> str:
+    """Merge checkpoint-<step> (the latest at 0) of /vol/<run>/checkpoints into its base, as merged-<step>/."""
     volume.reload()
-    root = Path("/vol/online") / run
+    root = Path("/vol") / run
     latest = max((root / "checkpoints").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
     chosen = root / "checkpoints" / f"checkpoint-{step}" if step else latest
     out = subprocess.run(

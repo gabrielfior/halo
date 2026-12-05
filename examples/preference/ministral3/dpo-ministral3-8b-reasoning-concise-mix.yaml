@@ -2,12 +2,12 @@
 # Circle Halo Competition. DPO on verified pairs across math, multiple choice, instruction following, native tool
 # calls and JSON output (scripts/concise_reasoning/modal_pairs_mix.py): each prompt solved at least 3 of 4 times, the
 # shortest correct reply by total tokens chosen, the longest rejected. LoRA on the step-1 merge, so the reference is
-# the step-1 model itself (the adapter disabled). Everything else matches dpo-ministral3-8b-reasoning-concise.yaml.
+# the step-1 model itself (the adapter disabled). Step 1 is online-sdpg-ministral3-8b-concise-hinted.yaml. Everything else matches dpo-ministral3-8b-reasoning-concise.yaml.
 # See agent-docs/training-methods/preference/dpo.md.
 # Launch: modal run --detach scripts/concise_reasoning/modal_train.py --config <this file> --output-dir /vol/pairs/run3/checkpoints
 
 # --- Model ---
-model_name_or_path: gabrielfior/Ministral-3-8B-Reasoning-Concise-Step1   # step 1 (checkpoint 10), merged
+model_name_or_path: gabrielfior/Ministral-3-8B-Reasoning-Concise-Step1-Hinted   # step 1 with per-prompt hints (checkpoint 10), merged
 use_liger_kernel: false
 
 # --- Dataset ---

@@ -1,0 +1,58 @@
+# Concise reasoning, step 2 of 2, mixed domains (Caveling 2 Mini's recipe) — Ministral 3 8B Reasoning, for the White
+# Circle Halo Competition. DPO on verified pairs across math, multiple choice, instruction following, native tool
+# calls and JSON output (scripts/concise_reasoning/modal_pairs_mix.py): each prompt solved at least 3 of 4 times, the
+# shortest correct reply by total tokens chosen, the longest rejected. LoRA on the step-1 merge, so the reference is
+# the step-1 model itself (the adapter disabled). Everything else matches dpo-ministral3-8b-reasoning-concise.yaml.
+# See agent-docs/training-methods/preference/dpo.md.
+# Launch: modal run --detach scripts/concise_reasoning/modal_train.py --config <this file> --output-dir /vol/pairs/run3/checkpoints
+
+# --- Model ---
+model_name_or_path: gabrielfior/Ministral-3-8B-Reasoning-Concise-Step1   # step 1 (checkpoint 10), merged
+use_liger_kernel: false
+
+# --- Dataset ---
+dataset: gabrielfior/ministral3-concise-reasoning-train:step2_pairs_mix   # scripts/concise_reasoning/modal_pairs_mix.py
+tools_field: tools        # tool-call rows carry their native tool definitions (a JSON string; null elsewhere)
+test_size: 0.02
+
+# --- DPO ---
+beta: 0.1
+loss_type: sigmoid
+
+# --- LoRA on the language model's attention projections only (Caveling trained attention alone) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|o_proj)'
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1
+gradient_accumulation_steps: 16
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+# At 5e-6 accuracy held to step 25 and fell after (MATH-500 0.80 -> 0.73 by step 50): the chosen replies' own
+# likelihood falls with the rejected ones'. 1e-6 moves as far by the end of the epoch, over every pair.
+learning_rate: 1.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 10
+
+# --- Sequence Lengths (replies are capped at 8,192 tokens at sampling) ---
+max_length: 9216
+generation_max_prompt_length: 1024
+
+# --- Output ---
+output_dir: checkpoints/dpo-ministral3-8b-reasoning-concise-mix
+save_strategy: steps
+save_steps: 20           # picked by eval
+save_total_limit: 20     # keep every checkpoint: the best is picked by eval
+save_only_model: true
+eval_strategy: steps
+eval_steps: 20
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none

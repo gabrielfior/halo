@@ -7,9 +7,9 @@ update this file in the same commit as the manifest, and state no number here th
 
 - Track: ft-mistral
 - Model: mistralai/Ministral-3-8B-Reasoning-2512
-- Best-use tracks: <!-- to decide: modal, or none -->
+- Best-use tracks: modal
 - Team lead: @gabrielfior
-- Branch of the public fork that holds the final code: <!-- to decide, for example work -->
+- Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
@@ -81,7 +81,15 @@ Add `--hint` for the base model told to think efficiently.
 
 ## What it builds on
 
-<!-- to decide: the same entries as builds_on -->
+The two-step recipe of Caveman's Caveling 2 Mini
+([Introducing Caveling 2 Mini](https://caveman.so/news/introducing-caveling-2-mini)), rebuilt on Halo for Ministral 3.
+Caveling distills the model toward itself given concision rules, then runs preference optimization on pairs of two
+verified-correct answers, updating only the attention layers. What this entry adds:
+
+- the recipe on Halo's online SDPG and DPO, run on Modal;
+- a different model and different data;
+- the pair rule (shortest against longest correct reply);
+- a held-out eval set.
 
 ## Limits
 

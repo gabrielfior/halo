@@ -8,6 +8,7 @@ reasoning ([/THINK]); an item whose reasoning never closes scores 0.
     modal run scripts/concise_reasoning/modal_general.py::prepare
     modal run --detach scripts/concise_reasoning/modal_general.py
     modal run scripts/concise_reasoning/modal_general.py --grade-only     # grade saved generations again
+    modal run --detach scripts/concise_reasoning/modal_general.py --trained /vol/pairs/run4/merged-N --name v2 --no-base
 """
 
 import json
@@ -139,11 +140,13 @@ def grade(path: str) -> dict:
 
 
 @app.local_entrypoint()
-def main(seed: int = 0, grade_only: bool = False) -> None:
-    """--grade-only grades the generations already on the volume."""
+def main(seed: int = 0, grade_only: bool = False, trained: str = TRAINED, name: str = "trained", base: bool = True) -> None:
+    """--grade-only grades the generations already on the volume; --name keeps a candidate's records beside the
+    release's (``<name>-seed<s>.jsonl``), and --no-base skips the base row already on the volume."""
+    rows = [(BASE, "base"), (trained, name)] if base else [(trained, name)]
     if grade_only:
-        paths = [str(OUT / f"{name}-seed{seed}.jsonl") for name in ("base", "trained")]
+        paths = [str(OUT / f"{n}-seed{seed}.jsonl") for _, n in rows]
     else:
-        paths = generate.starmap([(BASE, "base", seed), (TRAINED, "trained", seed)])
-    for name, path in zip(("base", "trained"), paths, strict=True):
-        print(name, json.dumps(grade.remote(path)), flush=True)
+        paths = generate.starmap([(m, n, seed) for m, n in rows])
+    for (_, n), path in zip(rows, paths, strict=True):
+        print(n, json.dumps(grade.remote(path)), flush=True)

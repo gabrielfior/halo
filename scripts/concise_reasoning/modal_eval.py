@@ -7,6 +7,7 @@ Each run is the eval's own command in Halo's public vLLM image on one H200; reco
     modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --seeds 0,1,2,3,4,5,6,7
     modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --max-model-len 40960   # in ctx40960/
     modal run scripts/concise_reasoning/modal_eval.py --seeds 0 --limit 32    # smoke
+    modal run --detach scripts/concise_reasoning/modal_eval.py --trained /vol/pairs/run4/merged-N --name v2 --no-base
 """
 
 import json
@@ -73,9 +74,17 @@ def run(
 
 @app.local_entrypoint()
 def main(
-    trained: str = TRAINED, seeds: str = "0,1,2", eval_set: str = "eval", limit: int = 0, max_model_len: int = 0
+    trained: str = TRAINED,
+    seeds: str = "0,1,2",
+    eval_set: str = "eval",
+    limit: int = 0,
+    max_model_len: int = 0,
+    name: str = "trained",
+    base: bool = True,
 ) -> None:
-    rows = [(BASE, False, "base"), (BASE, True, "base"), (trained, False, "trained")]
+    """--name keeps a candidate's records beside the release's; --no-base skips the base rows already on the volume."""
+    rows = [(BASE, False, "base"), (BASE, True, "base")] if base else []
+    rows.append((trained, False, name))
     jobs = [(m, int(s), h, n, eval_set, limit, max_model_len) for m, h, n in rows for s in seeds.split(",")]
     # A small set runs in minutes; its cap keeps a stuck run from spending three hours.
     fn = run if eval_set == "eval" else run.with_options(timeout=2 * 3600 if max_model_len else 3600)

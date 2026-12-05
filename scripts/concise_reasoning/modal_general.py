@@ -7,6 +7,7 @@ reasoning ([/THINK]); an item whose reasoning never closes scores 0.
 
     modal run scripts/concise_reasoning/modal_general.py::prepare
     modal run --detach scripts/concise_reasoning/modal_general.py
+    modal run scripts/concise_reasoning/modal_general.py --grade-only     # grade saved generations again
 """
 
 import json
@@ -28,7 +29,7 @@ app = modal.App("concise-reasoning-general")
 volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, version=2)
 data_image = (
     modal.Image.debian_slim(python_version="3.12")
-    .pip_install("datasets==5.0.1", "lm-eval[ifeval]==0.4.9")
+    .pip_install("datasets==5.0.1", "lm-eval[ifeval]==0.4.9", "transformers<5")  # lm-eval 0.4.9 imports a v4 class
     .add_local_python_source("grading")
 )
 vllm_image = (
@@ -138,8 +139,11 @@ def grade(path: str) -> dict:
 
 
 @app.local_entrypoint()
-def main(seed: int = 0) -> None:
-    for name, path in zip(
-        ("base", "trained"), generate.starmap([(BASE, "base", seed), (TRAINED, "trained", seed)]), strict=True
-    ):
+def main(seed: int = 0, grade_only: bool = False) -> None:
+    """--grade-only grades the generations already on the volume."""
+    if grade_only:
+        paths = [str(OUT / f"{name}-seed{seed}.jsonl") for name in ("base", "trained")]
+    else:
+        paths = generate.starmap([(BASE, "base", seed), (TRAINED, "trained", seed)])
+    for name, path in zip(("base", "trained"), paths, strict=True):
         print(name, json.dumps(grade.remote(path)), flush=True)

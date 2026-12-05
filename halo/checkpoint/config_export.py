@@ -19,13 +19,13 @@ from halo.checkpoint.model_card import tag_exported_model_card
 from halo.checkpoint.reading import read_checkpoint_config
 from halo.checkpoint.weights_source import LOADED_WEIGHTS_REVISION_ATTR, config_schema_source
 from halo.log import info_logger
-from halo.models.introspection.config_access import config_export_ready
+from halo.models.introspection.config_access import config_export_ready, text_config
 from halo.models.introspection.model_classes import (
     auto_map_references,
     remote_code_model_class,
     transformers_model_class,
 )
-from halo.models.moe.family_specs import find_moe_family_spec
+from halo.models.moe.family_specs import find_moe_family_spec, llama_4_query_scale_start, llama_4_scaling_beta
 
 logger = info_logger(__name__)
 
@@ -297,6 +297,39 @@ def carry_aux_auto_map_modules(output_dir: str, *, source: str | None, revision:
             )
 
 
+def _text_tower_section(config, payload: dict) -> dict:
+    """The section of a serialized ``config.json`` that holds the text tower: the root for a plain tower, else the
+    composite's sub-config entry holding it."""
+    tower = text_config(config)
+    if tower is config:
+        return payload
+    names = [name for name in getattr(config, "sub_configs", {}) if getattr(config, name, None) is tower]
+    if len(names) != 1 or not isinstance(payload.get(names[0]), dict):
+        raise ValueError(
+            f"The {config.model_type} config.json holds its text tower under no single sub-config entry "
+            f"(candidates {names}), so the llama-4 query scale has no section to go in."
+        )
+    return payload[names[0]]
+
+
+def carry_llama_4_scaling(config, output_dir: str) -> None:
+    """Write the text tower's llama-4 query scale as ``llama_4_scaling`` into ``config.json``: vLLM reads the scale
+    only off that key, which transformers' schema keeps in ``rope_parameters`` instead, so a config.json launch past
+    the scale's start would score every later token unscaled. A tower with no scale gets nothing."""
+    start = llama_4_query_scale_start(config)
+    if start is None:
+        return
+    payload = read_checkpoint_config(output_dir, missing_ok=True)
+    if payload is None:
+        return
+    scale = {"original_max_position_embeddings": start, "beta": llama_4_scaling_beta(config)}
+    section = _text_tower_section(config, payload)
+    if section.get("llama_4_scaling") == scale:
+        return
+    section["llama_4_scaling"] = scale
+    write_config_json(output_dir, payload)
+
+
 def finalize_exported_config(config, output_dir: str, *, source: str | None, revision: str | None = None) -> None:
     """Bring a just-written ``config.json`` up to the artifact contract and tag the model card; every writer's last
     step. A checkpoint missing a rewrite trains normally and fails only in the merge tools or the rollout server.
@@ -305,6 +338,7 @@ def finalize_exported_config(config, output_dir: str, *, source: str | None, rev
     export_source_config_schema(config, output_dir, source=source, revision=revision)
     drop_unshipped_auto_map(output_dir)
     carry_aux_auto_map_modules(output_dir, source=source, revision=revision)
+    carry_llama_4_scaling(config, output_dir)
     tag_exported_model_card(output_dir)
 
 

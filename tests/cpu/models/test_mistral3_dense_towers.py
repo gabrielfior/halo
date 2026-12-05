@@ -8,6 +8,7 @@ is held to the scale's window, and packing isolation is the tower's own."""
 
 from __future__ import annotations
 
+import json
 import re
 import types
 from pathlib import Path
@@ -23,6 +24,7 @@ from transformers import (
     Mistral3ForConditionalGeneration,
 )
 
+from halo.checkpoint.config_export import finalize_exported_config
 from halo.checkpoint.tools.adapter_merge import merge_peft_adapter
 from halo.distributed.expert_parallel.families.mistral4 import EPMistral4MoELayer
 from halo.distributed.expert_parallel.families.roster import ep_layer_classes_for_config
@@ -208,6 +210,36 @@ def test_the_merge_the_export_names_folds_the_adapter_into_the_dense_tower(tmp_p
         unmerged = base(input_ids=ids).logits
     assert not torch.allclose(unmerged, want, atol=1e-4), "premise: the adapter moves the logits"
     torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-4)
+    # The merge is what a run serves: vLLM's config.json route applies the scale only off this key.
+    exported = json.loads((tmp_path / "merged" / "config.json").read_text())
+    assert exported["text_config"]["llama_4_scaling"] == {"original_max_position_embeddings": _WINDOW, "beta": 0.1}
+
+
+@pytest.mark.parametrize(
+    ("config", "section"),
+    [
+        (_ministral3_composite, "text_config"),
+        (_ministral3, None),
+        (lambda: _ministral3(0.0), "absent"),
+        (_mistral_composite, "absent"),
+    ],
+    ids=["ministral3-composite", "ministral3", "ministral3-beta-0", "mistral-composite"],
+)
+def test_the_export_writes_the_scale_where_vllm_reads_it(tmp_path, config, section):
+    """vLLM 0.32.0 serves a config.json through Mistral3ForConditionalGeneration, which scales queries only when the
+    text tower's config carries ``llama_4_scaling``; a tower with no scale gets no key, so none is invented."""
+    cfg = config()
+    cfg.save_pretrained(tmp_path)
+    finalize_exported_config(cfg, str(tmp_path), source=None)
+    written = (tmp_path / "config.json").read_text()
+    finalize_exported_config(cfg, str(tmp_path), source=None)
+    assert (tmp_path / "config.json").read_text() == written, "a second finalize rewrote the file"
+    payload = json.loads(written)
+    if section == "absent":
+        assert all("llama_4_scaling" not in section for section in (payload, payload.get("text_config", {}))), payload
+        return
+    tower = payload[section] if section else payload
+    assert tower["llama_4_scaling"] == {"original_max_position_embeddings": _WINDOW, "beta": 0.1}, tower
 
 
 @pytest.mark.parametrize("backend", rollout_backends())

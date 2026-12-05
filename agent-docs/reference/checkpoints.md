@@ -225,6 +225,11 @@ trains and reloads but that the merge tools or the pinned server refuse. It rewr
 - **The aux `auto_map` carry** (`carry_aux_auto_map_modules`): the remote-code modules a processor or tokenizer
   config in the directory names are copied from the source checkpoint at its read commit; a module the source
   lacks only warns.
+- **The llama-4 query scale** (`carry_llama_4_scaling`): a text tower that scales queries by position (Ministral 3,
+  Mistral 4) gets `llama_4_scaling` (`original_max_position_embeddings`, `beta`) in its section, the key vLLM 0.32.0
+  reads the scale from. transformers keeps the scale in `rope_parameters`, which vLLM's `config.json` route does not
+  read, so without the key a served export scores every token past the start unscaled
+  ([Rollout Servers → Dense mistral3 towers](../infrastructure/rollout-servers.md#dense-mistral3-towers)).
 
 Everything else is transformers' own serialization ([Gemma 4](../models/gemma4.md#export) exports its full-attention
 geometry as `per_layer_config`).

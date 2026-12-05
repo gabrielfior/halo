@@ -53,6 +53,10 @@ Each point below gives the base model first, then the trained model:
 | Reasoning tokens, HMMT February 2025 (8 seeds) | 14720.2 | 13357.8 |
 | Share cut off at the 16k limit, AIME 2024 and 2025 (8 seeds) | 0.7542 | 0.5458 |
 | Share cut off at the 16k limit, HMMT February 2025 (8 seeds) | 0.9 | 0.725 |
+| Accuracy, AIME 2024 and 2025, 40,960-token context (4 seeds) | 0.6333 | 0.6458 |
+| Accuracy, HMMT February 2025, 40,960-token context (4 seeds) | 0.4583 | 0.3917 |
+| Reasoning tokens on the 36 hard problems the base always solves, 40,960-token context | 15830 | 9280 |
+| Share cut off at the 40,960 limit, AIME 2024 and 2025 (4 seeds) | 0.3292 | 0.2583 |
 
 The base model told to think efficiently (`--hint`) scores below the trained model, again base row first:
 
@@ -106,8 +110,10 @@ verified-correct answers, updating only the attention layers. What this entry ad
   accuracy fell. The released steps were picked by eval on MATH-500 and 250 GSM8K test problems, which the result's
   eval set leaves out.
 - Competition math (AIME, HMMT) runs into the 16,384-token context. The base model is cut off on 75% of its AIME
-  replies and 90% of its HMMT replies, so those points mostly measure which model finishes in time. Whether shorter
-  reasoning costs accuracy there with a longer budget was not tested. HMMT's symbolic answers are graded by string
+  replies and 90% of its HMMT replies, so those points mostly measure which model finishes in time. With a
+  40,960-token context the gain disappears: AIME is level with the base (0.633 to 0.646) and below the base told to
+  think efficiently (0.704), and HMMT drops from 0.458 to 0.392. Shorter reasoning costs accuracy on the hardest
+  problems. HMMT's symbolic answers are graded by string
   match, which undercounts both models alike. GPQA Diamond was not run, because it is gated on the Hub.
 - One model size (8B) only.
 

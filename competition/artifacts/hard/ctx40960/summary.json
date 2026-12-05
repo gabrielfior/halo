@@ -1,0 +1,107 @@
+{
+ "seeds": {
+  "base": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "base+instruction": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "trained": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ "base_solved_every_seed": 36,
+ "base/aime": {
+  "n": 60,
+  "accuracy_mean": 0.6333,
+  "accuracy_by_seed": [
+   0.7,
+   0.6667,
+   0.5833,
+   0.5833
+  ],
+  "think_tokens": 25894.2,
+  "total_tokens": 26613.5,
+  "think_tokens_on_base_solved": 15829.7,
+  "truncated": 0.3292
+ },
+ "base/hmmt": {
+  "n": 30,
+  "accuracy_mean": 0.4583,
+  "accuracy_by_seed": [
+   0.4333,
+   0.4667,
+   0.4667,
+   0.4667
+  ],
+  "think_tokens": 30658.4,
+  "total_tokens": 31144.0,
+  "think_tokens_on_base_solved": 18757.6,
+  "truncated": 0.475
+ },
+ "base+instruction/aime": {
+  "n": 60,
+  "accuracy_mean": 0.7042,
+  "accuracy_by_seed": [
+   0.7333,
+   0.7,
+   0.6667,
+   0.7167
+  ],
+  "think_tokens": 24130.7,
+  "total_tokens": 24755.7,
+  "think_tokens_on_base_solved": 14097.9,
+  "truncated": 0.275
+ },
+ "base+instruction/hmmt": {
+  "n": 30,
+  "accuracy_mean": 0.4667,
+  "accuracy_by_seed": [
+   0.4667,
+   0.4333,
+   0.5,
+   0.4667
+  ],
+  "think_tokens": 29695.6,
+  "total_tokens": 30178.7,
+  "think_tokens_on_base_solved": 18114.0,
+  "truncated": 0.4667
+ },
+ "trained/aime": {
+  "n": 60,
+  "accuracy_mean": 0.6458,
+  "accuracy_by_seed": [
+   0.65,
+   0.6833,
+   0.6,
+   0.65
+  ],
+  "think_tokens": 20421.9,
+  "total_tokens": 20974.2,
+  "think_tokens_on_base_solved": 9280.4,
+  "truncated": 0.2583
+ },
+ "trained/hmmt": {
+  "n": 30,
+  "accuracy_mean": 0.3917,
+  "accuracy_by_seed": [
+   0.4667,
+   0.3667,
+   0.4,
+   0.3333
+  ],
+  "think_tokens": 25847.4,
+  "total_tokens": 26227.8,
+  "think_tokens_on_base_solved": 13821.3,
+  "truncated": 0.4
+ }
+}

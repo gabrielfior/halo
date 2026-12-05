@@ -56,7 +56,9 @@ vllm_image = (
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
     .add_local_python_source("grading")
 )
-train_image = modal.Image.from_registry(TRAIN_IMAGE).entrypoint([]).env({"HF_HOME": "/vol/hf"})
+train_image = (
+    modal.Image.from_registry(TRAIN_IMAGE).entrypoint([]).env({"HF_HOME": "/vol/hf"}).add_local_python_source("grading")
+)
 
 
 def _relation(quantifier: str, n: int) -> tuple[str, int] | None:
@@ -498,7 +500,8 @@ def inspect(model: str = BASE) -> dict:
             longest = max(longest, len(tok(full, add_special_tokens=False)["input_ids"]))
         if p["source"] not in shown:
             shown.add(p["source"])
-            print(p["source"], "CHOSEN:", repr(full[len(prompt) :][-300:]))
+            print(p["source"], "REJECTED tail:", repr(full[len(prompt) :][-300:]))
+    print("longest:", longest, "of", len(pairs), "pairs; max_length", MAX_LENGTH)
     return {"pairs": len(pairs), "longest_tokens": longest, "max_length": MAX_LENGTH}
 
 

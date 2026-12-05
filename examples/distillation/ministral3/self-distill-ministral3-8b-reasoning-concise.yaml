@@ -1,0 +1,62 @@
+# Self-distillation toward concise reasoning — Ministral 3 8B Reasoning, LoRA, for the White Circle Halo Competition.
+# The teacher is the same model with a "think efficiently" instruction and the gold answer on the user turn; the
+# student sees the plain prompt. Rows are the shortest correct hinted completions of MATH and GSM8K train problems
+# (scripts/concise_reasoning/modal_distill_data.py). See agent-docs/training-methods/distillation/self-distillation.md.
+# Launch: python scripts/training/distillation/self_distill.py <this config>   (one GPU)
+#         torchrun --nproc_per_node=N scripts/training/distillation/self_distill.py <this config>
+
+# --- Model ---
+model_name_or_path: mistralai/Ministral-3-8B-Reasoning-2512
+use_liger_kernel: false               # Liger has no applier for this class
+
+# --- Dataset ---
+dataset: /vol/distill/train.jsonl
+conversation_field: messages
+test_size: 0.02
+
+# --- Self-distillation (OPD) ---
+# The brevity rule alone would teach the prompt's behavior; the answer lets the teacher commit early, which no prompt
+# the eval's prompted row can use does.
+sdpg_hint_template: "\n\nThink efficiently: reason only as much as the problem needs. Do not restate the problem, do not re-check steps you are already sure of, and stop thinking as soon as you know the answer.\n[Hint] The correct answer is: {answer}. Do NOT state that you were given the answer."
+sdpg_answer_field: answer
+sdpg_loss: reverse_kl
+sdpg_beta_base: 1.0
+sdpg_beta_warmup_steps: 10
+sdpg_beta_decay_steps: 20
+use_chunked_distillation_loss: true
+
+# --- LoRA (language model projections only; a name list would also adapt Pixtral) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training ---
+train_on_completions_only: true
+assistant_message_template: "[/INST]"   # immediately precedes the assistant content; the span ends at </s>
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+learning_rate: 5.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 10
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+max_length: 9216                      # 8,192-token completions plus prompt and hint; no branch is truncated
+
+# --- Output ---
+output_dir: /vol/checkpoints/self-distill-ministral3-8b-concise
+eval_strategy: steps
+eval_steps: 50
+save_strategy: steps
+save_steps: 50
+save_total_limit: 3
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2

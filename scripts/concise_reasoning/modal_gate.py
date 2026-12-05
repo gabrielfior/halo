@@ -7,10 +7,10 @@ self-distillation's teacher sees it) and with a brevity system prompt, and repor
 """
 
 import json
-import re
 from pathlib import Path
 
 import modal
+from grading import CONCISE_RULES, HINT_SUFFIX, is_correct
 
 GPU = "H200"
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
@@ -18,10 +18,6 @@ MODELS = ("mistralai/Ministral-3-3B-Reasoning-2512", "mistralai/Ministral-3-8B-R
 # Below the tower's query-scale start (16,384), vLLM's config.json and params.json routes agree.
 MAX_MODEL_LEN = 16384
 SAMPLES = 2
-CONCISE_RULES = (
-    "Think efficiently: reason only as much as the problem needs. Do not restate the problem, do not re-check steps "
-    "you are already sure of, and stop thinking as soon as you know the answer."
-)
 # The release's default system prompt (SYSTEM_PROMPT.txt), which invites long reasoning.
 DEFAULT_SYSTEM = (
     "# HOW YOU SHOULD THINK AND ANSWER\n\nFirst draft your thinking process (inner monologue) until you arrive at a "
@@ -38,7 +34,7 @@ BRIEF_SYSTEM = DEFAULT_SYSTEM.replace(
 # (system prompt, suffix of the user turn). None keeps the template's default system prompt.
 CONDITIONS = {
     "plain": (None, ""),
-    "hint": (None, "\n\n" + CONCISE_RULES),  # where self-distillation's teacher sees it
+    "hint": (None, HINT_SUFFIX),  # where self-distillation's teacher sees it
     "brief_system": (BRIEF_SYSTEM, ""),  # the prompt-only baseline the fine-tune has to beat
 }
 
@@ -52,6 +48,7 @@ vllm_image = (
     .run_commands("ln -sf \"$(command -v python3)\" /usr/local/bin/python")
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     .env({"HF_HOME": "/vol/hf", "VLLM_SERVER_DEV_MODE": "0"})
+    .add_local_python_source("grading")
 )
 
 
@@ -79,39 +76,6 @@ def prepare_gate_data(n_math: int = 250, n_gsm8k: int = 250) -> int:
     return len(rows)
 
 
-def _last_boxed(text: str) -> str | None:
-    start = text.rfind("\\boxed{")
-    if start < 0:
-        return None
-    i, depth = start + len("\\boxed{"), 1
-    for j in range(i, len(text)):
-        depth += {"{": 1, "}": -1}.get(text[j], 0)
-        if depth == 0:
-            return text[i:j]
-    return None
-
-
-def _normalize(ans: str) -> str:
-    ans = ans.strip().strip("$").strip()
-    ans = re.sub(r"\\text\{([^}]*)\}", r"\1", ans)
-    for old, new in (("\\left", ""), ("\\right", ""), ("\\!", ""), ("\\,", ""), ("dfrac", "frac"), ("tfrac", "frac"),
-                     ("^\\circ", ""), ("^{\\circ}", ""), ("\\%", ""), ("%", ""), (" ", "")):
-        ans = ans.replace(old, new)
-    ans = ans.rstrip(".")
-    try:
-        return repr(float(ans.replace(",", "")))
-    except ValueError:
-        return ans
-
-
-def _is_correct(response: str, gold: str) -> bool:
-    boxed = _last_boxed(response)
-    if boxed is None:
-        numbers = re.findall(r"-?\d[\d,]*\.?\d*", response)
-        boxed = numbers[-1] if numbers else None
-    return boxed is not None and _normalize(boxed) == _normalize(gold)
-
-
 @app.function(image=vllm_image, gpu=GPU, volumes={"/vol": volume}, timeout=3 * 3600)
 def run_gate(model: str) -> dict:
     from vllm import LLM, SamplingParams
@@ -137,7 +101,7 @@ def run_gate(model: str) -> dict:
                 records.append({
                     "model": model, "cond": cond, "id": p["id"], "source": p["source"], "level": p["level"],
                     "sample": k, "tokens": len(ids), "think_tokens": think_tokens, "closed": closed,
-                    "truncated": comp.finish_reason == "length", "correct": closed and _is_correct(answer, p["answer"]),
+                    "truncated": comp.finish_reason == "length", "correct": closed and is_correct(answer, p["answer"]),
                 })
         # Saved after every condition, so a timeout keeps the conditions already run.
         out = Path(f"/vol/gate/{model.split('/')[-1]}.jsonl")

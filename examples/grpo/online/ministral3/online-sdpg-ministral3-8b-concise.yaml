@@ -1,0 +1,81 @@
+# Concise reasoning, step 1 of 2 (Caveling 2 Mini's recipe) — Ministral 3 8B Reasoning, for the White Circle Halo
+# Competition. On-policy self-distillation: the policy samples its own reasoning, and OPD pulls each token toward the
+# same policy told to reason concisely (no answer in the hint). A KL anchor to the base model (the policy with its
+# adapter off) keeps it near the release. Easy and medium prompts only: math (MATH levels 1-4, GSM8K), instruction
+# following (RLVR-IFeval) and multiple choice (ARC); eval problems removed. The accuracy term only guards the
+# gradable rows. Prompts: scripts/concise_reasoning/modal_online_sdpg.py (prepare_prompts).
+# See agent-docs/training-methods/distillation/online-sdpg.md.
+# Launch: a Halo vLLM server for the model (--config-format hf --load-format hf --tokenizer-mode hf
+#   --max-model-len 16384 --weight-transfer-config '{"backend":"nccl"}' --return-tokens-as-token-ids
+#   --logprobs-mode processed_logprobs) on one GPU, then
+#   torchrun --nproc_per_node=N scripts/training/grpo/online.py <this config>
+
+# --- Model ---
+model_name_or_path: mistralai/Ministral-3-8B-Reasoning-2512
+use_liger_kernel: false
+
+# --- Dataset ---
+dataset: /vol/online/prompts.jsonl
+prompt_field: prompt
+answer_field: answer
+
+# --- Rewards ---
+rewards:
+  - source: accuracy   # the last \boxed{} equals the answer; blank on instruction-following rows, which score 0
+
+# --- GRPO (a guard here: most groups tie, and OPD carries the signal) ---
+beta: 0.02             # KL anchor to the base: the policy with its adapter disabled
+num_iterations: 1
+epsilon: 0.2
+num_generations: 4
+temperature: 0.7       # the release's recommended sampling
+loss_type: grpo
+use_chunked_grpo_logprobs: true   # 131k vocabulary on long completions
+
+# --- SDPG: OPD toward the policy given the concision rules ---
+use_sdpg: true
+sdpg_hint_template: "\n\nThink efficiently: reason only as much as the problem needs. Do not restate the problem, do not re-check steps you are already sure of, and stop thinking as soon as you know the answer."
+sdpg_beta_base: 1.0
+opd_positive_advantage_only: false   # distill every row: tied groups carry no advantage
+
+# --- LoRA on the language model's attention projections only (Caveling trained attention alone) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|o_proj)'
+
+# --- Training ---
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 16
+max_steps: 150      # ~175 s a step on H200:4 fits 8 h; the launcher's deadline is the backstop
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 2.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 5
+
+# --- Sequence Lengths (sum within the server's 16,384 window) ---
+max_prompt_length: 1024
+max_completion_length: 8192
+
+# --- vLLM Generation ---
+use_vllm: true
+vllm_mode: server
+vllm_server_host: 127.0.0.1
+vllm_server_port: 8000
+
+# --- Output ---
+output_dir: /vol/online/run/checkpoints
+save_strategy: steps
+save_steps: 5
+save_total_limit: 4
+save_only_model: false   # keep optimizer state so a preempted run resumes exactly
+eval_strategy: "no"
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: true
+num_completions_to_print: 1

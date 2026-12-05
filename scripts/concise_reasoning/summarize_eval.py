@@ -51,10 +51,34 @@ def summarize(directory: Path) -> dict:
     return summary
 
 
+def by_level(directory: Path) -> list[dict]:
+    """Accuracy, reasoning tokens and truncation per row, source and level, over all seeds."""
+    rows = {name: _load(directory, *parts) for name, parts in ROWS.items()}
+    out = []
+    keys = sorted({(r["source"], r["level"]) for runs in rows.values() for run in runs.values() for r in run})
+    for source, level in keys:
+        for name, runs in rows.items():
+            rs = [r for run in runs.values() for r in run if r["source"] == source and r["level"] == level]
+            if rs:
+                out.append(
+                    {
+                        "row": name,
+                        "source": source,
+                        "level": level,
+                        "n": len(rs) // len(runs),
+                        "accuracy": round(statistics.mean(r["correct"] for r in rs), 4),
+                        "think_tokens": round(statistics.mean(r["think_tokens"] for r in rs), 1),
+                        "truncated": round(statistics.mean(r["truncated"] for r in rs), 4),
+                    }
+                )
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--by-level", action="store_true", help="also break each source down by level")
     args = parser.parse_args()
     summary = summarize(args.directory)
     print(f"seeds: {summary['seeds']}; problems the base solved at every seed: {summary['base_solved_every_seed']}")
@@ -68,6 +92,12 @@ def main() -> None:
                 f"{row:18s} {source:6s} {s['accuracy_mean']:6.3f} {str(s['accuracy_by_seed']):>24s} "
                 f"{s['think_tokens']:7.0f} {s['total_tokens']:7.0f} {s['think_tokens_on_base_solved'] or 0:12.0f} "
                 f"{s['truncated']:6.3f}"
+            )
+    if args.by_level:
+        for r in by_level(args.directory):
+            print(
+                f"{r['row']:18s} {r['source']:6s} {r['level']:8s} n={r['n']:<4d} acc={r['accuracy']:.3f} "
+                f"think={r['think_tokens']:.0f} trunc={r['truncated']:.3f}"
             )
     if args.json:
         args.json.write_text(json.dumps(summary, indent=1))

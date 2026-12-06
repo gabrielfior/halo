@@ -60,7 +60,10 @@ vllm_image = (
     .add_local_python_source("grading")
 )
 train_image = (
-    modal.Image.from_registry(TRAIN_IMAGE).entrypoint([]).env({"HF_HOME": "/vol/hf"}).add_local_python_source("grading")
+    modal.Image.from_registry(TRAIN_IMAGE)
+    .entrypoint([])
+    .env({"HF_HOME": "/vol/hf"})
+    .add_local_python_source("grading")
 )
 
 

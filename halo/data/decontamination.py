@@ -1,13 +1,15 @@
-"""Train/eval overlap test for concise reasoning: flags a training prompt that copies or nearly copies an eval item.
+"""Train/eval decontamination: flags a training prompt that copies or nearly copies an eval item (``RULE``): the same
+text after whitespace and case folding, containment, shared word n-grams, or a close character match below 8 words.
+An n-gram in three or more rows of either side is template wording and counts for neither side. An n-gram overlap
+with the same numbers is a duplicate; with other numbers, a sibling (the same problem shape, other values)."""
 
-A pair overlaps on: the same text after whitespace and case folding; one text containing the other; half of either
-side's word 8-grams shared; any shared word 13-gram; or, below 8 words, a 0.8 character match ratio. An n-gram in three
-or more rows of either side is template wording ([asy] preambles, IFEval's constraint phrases, a JSON-schema
-preamble) and counts for neither. An n-gram overlap with the same numbers is a duplicate; with other numbers, a sibling.
-"""
-
+import json
+import logging
 import re
 from difflib import SequenceMatcher
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 NGRAM = 8
 LONG_NGRAM = 13
@@ -21,7 +23,7 @@ RULE = (
 )
 
 
-def key(text: str) -> str:
+def _key(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
@@ -51,7 +53,7 @@ class OverlapIndex:
 
     def __init__(self, items: dict[str, str], training: list[str]):
         self.items = items
-        self.keys = {key(t): i for i, t in items.items()}
+        self.keys = {_key(t): i for i, t in items.items()}
         self.template = _templates(items.values(), NGRAM) | _templates(training, NGRAM)
         self.long_template = _templates(items.values(), LONG_NGRAM) | _templates(training, LONG_NGRAM)
         self.grams: dict[str, set] = {}
@@ -69,7 +71,7 @@ class OverlapIndex:
                 self.short_index.setdefault(g, set()).add(item_id)
 
     def find(self, text: str) -> tuple[str, str, str] | None:
-        k = key(text)
+        k = _key(text)
         if k in self.keys:
             return self.keys[k], "exact", "duplicate"
         words = _words(text)
@@ -97,10 +99,66 @@ class OverlapIndex:
             for g in _ngrams(words, 3) if len(words) >= 3 else {tuple(words)}:
                 candidates |= self.short_index.get(g, set())
         for item_id in sorted(candidates):
-            other = key(self.items[item_id])
+            other = _key(self.items[item_id])
             if min(len(k), len(other)) >= 40 and (k in other or other in k):
                 return item_id, "containment", "duplicate"
             if len(words) < NGRAM and SequenceMatcher(None, k, other).ratio() >= SHORT_RATIO:
                 same = _numbers(k) == _numbers(other)
                 return item_id, "short-text ratio", "duplicate" if same else "sibling"
         return None
+
+
+def prompt_texts(path: str | Path) -> dict[str, str]:
+    """``<id>#<source>`` -> prompt text for each row of a JSONL file. A row holds its prompt as ``problem``, ``prompt``
+    (text or chat messages) or ``messages``, where the first user message counts; a row without ``id`` is keyed by its
+    line number. Raises ``ValueError`` on a row with no prompt."""
+    out = {}
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines()):
+        row = json.loads(line)
+        text = row.get("problem") or row.get("prompt") or row.get("messages")
+        if isinstance(text, list):
+            text = next(m["content"] for m in text if m["role"] == "user")
+        if not text:
+            raise ValueError(f"{path}, line {n + 1}: no problem, prompt or messages field to read the prompt from")
+        out[f"{row.get('id', n)}#{row.get('source', '')}"] = text
+    return out
+
+
+def build_overlap_report(training: dict[str, dict[str, str]], evals: dict[str, dict[str, str]]) -> dict:
+    """Every training text that overlaps an eval item, for each pair of a named training set and a named eval set
+    (each id -> text). ``flagged["<training> vs <eval>"]`` lists the training id, the eval id, the reason and the
+    kind (``duplicate`` or ``sibling``) with both texts cut to 300 characters."""
+    report = {"rule": RULE, "training_rows": {n: len(t) for n, t in training.items()}, "eval_items": {}, "flagged": {}}
+    for eval_name, items in evals.items():
+        report["eval_items"][eval_name] = len(items)
+        for train_name, texts in training.items():
+            index = OverlapIndex(items, list(texts.values()))
+            flagged = []
+            for train_id, text in texts.items():
+                found = index.find(text)
+                if found:
+                    flagged.append(
+                        {
+                            "train_id": train_id,
+                            "eval_id": found[0],
+                            "reason": found[1],
+                            "kind": found[2],
+                            "train_text": text[:300],
+                            "eval_text": items[found[0]][:300],
+                        }
+                    )
+            report["flagged"][f"{train_name} vs {eval_name}"] = flagged
+            kinds = {k: sum(f["kind"] == k for f in flagged) for k in ("duplicate", "sibling")}
+            logger.info("%s vs %s: %s", train_name, eval_name, kinds)
+    return report
+
+
+def run_overlap_check(training_paths: dict[str, str], eval_paths: dict[str, str], output_path: str) -> dict:
+    """Read each named JSONL file (``prompt_texts``), write ``build_overlap_report``'s report to ``output_path`` as
+    JSON and return it."""
+    report = build_overlap_report(
+        {name: prompt_texts(path) for name, path in training_paths.items()},
+        {name: prompt_texts(path) for name, path in eval_paths.items()},
+    )
+    Path(output_path).write_text(json.dumps(report, indent=1), encoding="utf-8")
+    return report

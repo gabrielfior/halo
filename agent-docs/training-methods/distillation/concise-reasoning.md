@@ -27,9 +27,22 @@ Sample each prompt several times from the step-1 model and grade every reply. A 
 
 Recipe: [`dpo-ministral3-8b-reasoning-concise-mix.yaml`](../../../examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise-mix.yaml).
 
+## Decontamination
+
+`scripts/before_training/check_eval_overlap.py` (driver `halo/data/decontamination.py`) checks each training file against each eval set. A training prompt is flagged when, after whitespace and case folding, it equals an eval item, one contains the other (both 40 characters or longer), it shares half of either side's word 8-grams or any word 13-gram, or, below 8 words, it matches at a 0.8 character ratio. Wording found in three or more rows of either side, such as IFEval's constraint sentences or a JSON-schema preamble, is a template and counts for neither. An n-gram match that holds the same numbers is a duplicate; with other numbers it is a sibling, the same problem shape with new values.
+
+```bash
+python scripts/before_training/check_eval_overlap.py \
+    --training step1=prompts.jsonl step2=pairs.jsonl \
+    --eval held_out=eval.jsonl ifbench=ifbench.jsonl \
+    --output decontamination.json
+```
+
+A row's prompt is its `problem`, its `prompt` (text or chat messages) or its first user message. The report lists every flagged pair with both texts, per pair of files.
+
 ## Measured on Ministral 3 8B Reasoning
 
-The version trained without per-row hints, on math and multiple-choice pairs, was evaluated over three seeds on 2,039 held-out MATH and GSM8K test problems:
+The version trained without per-row hints, on math and multiple-choice pairs, was evaluated over three seeds on 2,039 held-out MATH and GSM8K test problems. Its recipes are [`online-sdpg-ministral3-8b-concise.yaml`](../../../examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise.yaml) and [`dpo-ministral3-8b-reasoning-concise.yaml`](../../../examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml):
 
 | Point | Base | Trained |
 |---|---|---|
@@ -37,4 +50,4 @@ The version trained without per-row hints, on math and multiple-choice pairs, wa
 | Accuracy, GSM8K | 0.859 | 0.903 |
 | Reasoning tokens on problems the base solves at every seed | 2,223.5 | 576.4 |
 
-At a 40,960-token context, that version loses on the hardest problems: HMMT February 2025 accuracy falls from 0.458 to 0.392 over four seeds. Per-row hints exist to keep the long reasoning those problems need.
+At a 40,960-token context, that version loses on the hardest problems: HMMT February 2025 accuracy falls from 0.458 to 0.392 over four seeds. Per-row hints exist to keep the long reasoning those problems need. The version trained with them and the mixed-domain pairs did not beat it on the checkpoint-selection problems.

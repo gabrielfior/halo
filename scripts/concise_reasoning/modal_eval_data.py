@@ -16,11 +16,11 @@ accuracy; --gpqa adds GPQA Diamond, gated on the Hub (the token must have accept
 import json
 import random
 import re
+import subprocess
 from pathlib import Path
 
 import modal
 from grading import last_boxed
-from overlap import RULE, OverlapIndex
 
 N_MATH = 1000
 NGRAM = 8
@@ -32,7 +32,17 @@ LETTERS = "ABCD"
 app = modal.App("concise-reasoning-eval-data")
 volume = modal.Volume.from_name("concise-reasoning", create_if_missing=True, version=2)
 image = (
-    modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source("grading", "overlap")
+    modal.Image.debian_slim(python_version="3.12").pip_install("datasets==5.0.1").add_local_python_source("grading")
+)
+# The audit runs Halo's own check (scripts/before_training/check_eval_overlap.py) from this checkout.
+REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/src")
+halo_image = (
+    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
+    .entrypoint([])
+    .env({"PYTHONPATH": "/src", "HALO_IN_CONTAINER": "1"})
+    .add_local_dir(REPO / "halo", "/src/halo", ignore=["**/__pycache__"])
+    .add_local_dir(REPO / "scripts", "/src/scripts", ignore=["**/__pycache__"])
+    .add_local_python_source("grading")
 )
 # GPQA is gated on the Hub: the user's token reads it once it has accepted the terms.
 hf_secret = modal.Secret.from_name("hf-gabrielfior")
@@ -177,18 +187,6 @@ def build_hard(gpqa: bool = False) -> dict:
     return _write_without_overlaps(items, "hard")
 
 
-def _texts(path: str) -> dict[str, str]:
-    """Item id -> prompt text of a jsonl file in any of the pipeline's row formats."""
-    out = {}
-    for n, line in enumerate(Path(path).read_text().splitlines()):
-        r = json.loads(line)
-        text = r.get("problem") or r.get("prompt") or r.get("messages")
-        if isinstance(text, list):
-            text = next(m["content"] for m in text if m["role"] == "user")
-        out[f"{r.get('id', n)}#{r.get('source', '')}"] = text
-    return out
-
-
 # Every prompt any released or candidate model trained on, against every set a reported number comes from.
 TRAINING_FILES = {
     "step1_v1": "/vol/online/prompts.jsonl",
@@ -206,34 +204,17 @@ EVAL_FILES = {
 }
 
 
-@app.function(image=image, volumes={"/vol": volume}, timeout=3600, cpu=4)
+@app.function(image=halo_image, volumes={"/vol": volume}, timeout=3600, cpu=4)
 def audit() -> dict:
-    """Flags every training prompt that overlaps an eval item (overlap.RULE) into /vol/eval/decontamination.json."""
+    """Flags every training prompt that overlaps an eval item into /vol/eval/decontamination.json."""
     volume.reload()
-    training = {name: _texts(path) for name, path in TRAINING_FILES.items()}
-    report = {"rule": RULE, "training_rows": {n: len(t) for n, t in training.items()}, "eval_items": {}, "flagged": {}}
-    for eval_name, path in EVAL_FILES.items():
-        items = _texts(path)
-        report["eval_items"][eval_name] = len(items)
-        for train_name, texts in training.items():
-            index = OverlapIndex(items, list(texts.values()))
-            flagged = []
-            for train_id, text in texts.items():
-                found = index.find(text)
-                if found:
-                    flagged.append(
-                        {
-                            "train_id": train_id,
-                            "eval_id": found[0],
-                            "reason": found[1],
-                            "kind": found[2],
-                            "train_text": text[:300],
-                            "eval_text": items[found[0]][:300],
-                        }
-                    )
-            report["flagged"][f"{train_name} vs {eval_name}"] = flagged
-            kinds = {k: sum(f["kind"] == k for f in flagged) for k in ("duplicate", "sibling")}
-            print(f"{train_name} vs {eval_name}: {kinds}", flush=True)
-    (OUT / "decontamination.json").write_text(json.dumps(report, indent=1))
+    output = OUT / "decontamination.json"
+    subprocess.run(
+        ["python", "scripts/before_training/check_eval_overlap.py", "--output", str(output)]
+        + ["--training", *(f"{n}={p}" for n, p in TRAINING_FILES.items())]
+        + ["--eval", *(f"{n}={p}" for n, p in EVAL_FILES.items())],
+        cwd="/src",
+        check=True,
+    )
     volume.commit()
-    return report
+    return json.loads(output.read_text())

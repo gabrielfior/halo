@@ -191,7 +191,10 @@ def grade_ifbench(path: str) -> dict:
         for r in records:
             doc = docs[r["id"]]
             inp = evaluation_lib.InputExample(
-                key=doc["key"], instruction_id_list=doc["instruction_id_list"], prompt=doc["prompt"], kwargs=doc["kwargs"]
+                key=doc["key"],
+                instruction_id_list=doc["instruction_id_list"],
+                prompt=doc["prompt"],
+                kwargs=doc["kwargs"],
             )
             out = test(inp, {doc["prompt"]: r["response"]})
             r[f"correct_{mode}"] = out.follow_all_instructions

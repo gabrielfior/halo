@@ -99,7 +99,13 @@ The two-step recipe of Caveman's Caveling 2 Mini
 Caveling distills the model toward itself given concision rules, then runs preference optimization on pairs of two
 verified-correct answers, updating only the attention layers. What this entry adds:
 
-- the recipe on Halo's online SDPG and DPO, run on Modal;
+- the recipe on Halo, run on Modal: both released steps train with Halo's own trainers (online SDPG with its vLLM
+  weight sync, then DPO) and LoRA path, from the two recipes under `examples/`, and every eval serves the model in
+  Halo's public vLLM 0.32.0 image;
+- additions to Halo itself, each with CPU tests: a per-row teacher hint for online SDPG (`sdpg_hint_field`), the
+  verified length-pair builder (`scripts/before_training/build_length_pairs.py`) with its reply graders, the
+  Llama 4 query scale in exported Ministral 3 configs (vLLM read none past 16,384 positions), and the
+  [concise-reasoning recipe page](../agent-docs/training-methods/distillation/concise-reasoning.md);
 - a different model and different data;
 - the pair rule (shortest against longest correct reply);
 - a held-out eval set.

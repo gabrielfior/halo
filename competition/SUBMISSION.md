@@ -104,8 +104,10 @@ verified-correct answers, updating only the attention layers. What this entry ad
   Halo's public vLLM 0.32.0 image;
 - additions to Halo itself, each with CPU tests: a per-row teacher hint for online SDPG (`sdpg_hint_field`), the
   verified length-pair builder (`scripts/before_training/build_length_pairs.py`) with its reply graders, the
-  Llama 4 query scale in exported Ministral 3 configs (vLLM read none past 16,384 positions), and the
-  [concise-reasoning recipe page](../agent-docs/training-methods/distillation/concise-reasoning.md);
+  Llama 4 query scale in exported Ministral 3 configs (vLLM read none past 16,384 positions), the train/eval overlap
+  check behind the audit (`scripts/before_training/check_eval_overlap.py`), the
+  [concise-reasoning recipe page](../agent-docs/training-methods/distillation/concise-reasoning.md) and a
+  [cookbook](../human-docs/cookbooks/halo-ministral3-concise-cookbook.md);
 - a different model and different data;
 - the pair rule (shortest against longest correct reply);
 - a held-out eval set.

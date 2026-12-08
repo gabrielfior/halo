@@ -7,6 +7,7 @@ Each run is the eval's own command in Halo's public vLLM image on one H200; reco
     modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --seeds 0,1,2,3,4,5,6,7
     modal run --detach scripts/concise_reasoning/modal_eval.py --eval-set hard --max-model-len 40960   # in ctx40960/
     modal run scripts/concise_reasoning/modal_eval.py --seeds 0 --limit 32    # smoke
+    modal run scripts/concise_reasoning/modal_eval.py --eval-set card --seeds 1 --max-model-len 40960 --keep-text
     modal run --detach scripts/concise_reasoning/modal_eval.py --trained /vol/pairs/run4/merged-N --name v2 --no-base
 """
 
@@ -44,7 +45,14 @@ image = (
     secrets=[modal.Secret.from_name("hf-gabrielfior")],
 )
 def run(
-    model: str, seed: int, hint: bool, name: str, eval_set: str = "eval", limit: int = 0, max_model_len: int = 0
+    model: str,
+    seed: int,
+    hint: bool,
+    name: str,
+    eval_set: str = "eval",
+    limit: int = 0,
+    max_model_len: int = 0,
+    keep_text: bool = False,
 ) -> str:
     out_dir = RESULTS if eval_set == "eval" else RESULTS / eval_set
     out_dir = out_dir / f"ctx{max_model_len}" if max_model_len else out_dir
@@ -64,6 +72,7 @@ def run(
         *(["--data", f"/vol/eval/{eval_set}.jsonl"] if eval_set != "eval" else []),
         *(["--limit", str(limit)] if limit else []),
         *(["--max-model-len", str(max_model_len)] if max_model_len else []),
+        *(["--keep-text"] if keep_text else []),
     ]
     proc = subprocess.run(cmd, cwd="/eval", capture_output=True, text=True)
     volume.commit()
@@ -81,11 +90,12 @@ def main(
     max_model_len: int = 0,
     name: str = "trained",
     base: bool = True,
+    keep_text: bool = False,
 ) -> None:
     """--name keeps a candidate's records beside the release's; --no-base skips the base rows already on the volume."""
     rows = [(BASE, False, "base"), (BASE, True, "base")] if base else []
     rows.append((trained, False, name))
-    jobs = [(m, int(s), h, n, eval_set, limit, max_model_len) for m, h, n in rows for s in seeds.split(",")]
+    jobs = [(m, int(s), h, n, eval_set, limit, max_model_len, keep_text) for m, h, n in rows for s in seeds.split(",")]
     # A small set runs in minutes; its cap keeps a stuck run from spending three hours.
     fn = run if eval_set == "eval" else run.with_options(timeout=2 * 3600 if max_model_len else 3600)
     for summary in fn.starmap(jobs):

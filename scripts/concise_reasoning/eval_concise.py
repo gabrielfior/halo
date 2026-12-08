@@ -60,6 +60,7 @@ def main() -> None:
     parser.add_argument(
         "--max-model-len", type=int, default=MAX_MODEL_LEN, help="context window; the reply gets all but 1,024"
     )
+    parser.add_argument("--keep-text", action="store_true", help="also record the reasoning and the answer text")
     parser.add_argument("--out", default="", help="records JSONL (default: eval-<model>-seed<seed>[-hint].jsonl)")
     args = parser.parse_args()
 
@@ -102,6 +103,11 @@ def main() -> None:
                 "closed": closed,
                 "truncated": comp.finish_reason == "length",
                 "correct": closed and is_correct(answer, p["answer"]),
+                **(
+                    {"think_text": tok.decode(ids[:think_tokens], skip_special_tokens=True), "answer_text": answer}
+                    if args.keep_text
+                    else {}
+                ),
             }
         )
     name = args.model.rstrip("/").split("/")[-1]

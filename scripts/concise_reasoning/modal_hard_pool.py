@@ -3,8 +3,11 @@
 Public competition problems with known answers: MATH level 5 train, AIME 1983-2023, AMC 2022-2023 and Omni-MATH at
 difficulty 5 and up with an integer answer. Halo's train/eval overlap check drops every candidate close to an item of
 a reported eval set, AIME 2026 and HMMT February 2026 included, and DEV_SIZE problems are held out to pick checkpoints.
+Problems written on Nebius join the pool through the same check once uploaded, and never the dev split.
 
-    modal run scripts/concise_reasoning/modal_hard_pool.py        # /vol/hard/pool.jsonl, dev.jsonl, overlap.json
+    modal run scripts/concise_reasoning/modal_hard_pool.py                  # /vol/hard/pool.jsonl, dev.jsonl
+    modal volume put concise-reasoning variants.jsonl hard/variants.jsonl   # then, to add the written problems:
+    modal run scripts/concise_reasoning/modal_hard_pool.py::add_variants
 """
 
 import json
@@ -20,6 +23,8 @@ from modal_eval_data import EVAL_FILES, REPO
 OUT = Path("/vol/hard")
 DEV_SIZE = 150
 OMNI_MIN_DIFFICULTY = 5.0
+# Problems written on Nebius (nebius_variants.py), uploaded as /vol/hard/variants.jsonl.
+VARIANT_SOURCE = "nebius_variant"
 # Contests held after the base model's release: no candidate may sit close to them either.
 FRESH = {"aime_2026": ("MathArena/aime_2026", "aime"), "hmmt_feb_2026": ("MathArena/hmmt_feb_2026", "hmmt")}
 
@@ -38,6 +43,10 @@ halo_image = (
     .add_local_dir(REPO / "scripts", "/src/scripts", ignore=["**/__pycache__"])
     .add_local_python_source("grading", "modal_eval_data")
 )
+
+
+def _read(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
 def _item(id_: str, source: str, level: str, problem: str, answer: str) -> dict:
@@ -84,6 +93,14 @@ def build() -> dict:
 def decontaminate() -> dict:
     """Runs Halo's overlap check, drops every flagged candidate and holds out the dev split."""
     volume.reload()
+    written = [r for r in _read(OUT / "variants.jsonl") if r["kept"]]
+    # A LaTeX command read as a JSON escape (\frac as a form feed, \times as a tab, \neq as a newline) breaks the text.
+    broken = [r["id"] for r in written if re.search(r"[\x00-\x09\x0b-\x1f]|\n(?:eq|abla|u\b|ot\b|eg\b)", r["problem"])]
+    variants = [
+        {k: r[k] for k in ("id", "source", "level", "problem", "answer")} for r in written if r["id"] not in broken
+    ]
+    candidates = [r for r in _read(OUT / "candidates.jsonl") if r["source"] != VARIANT_SOURCE] + variants
+    (OUT / "candidates.jsonl").write_text("".join(json.dumps(r) + "\n" for r in candidates))
     evals = {**EVAL_FILES, **{name: str(OUT / f"{name}.jsonl") for name in FRESH}}
     report_path = OUT / "overlap.json"
     subprocess.run(
@@ -95,27 +112,36 @@ def decontaminate() -> dict:
     )
     report = json.loads(report_path.read_text())
     flagged = {f["train_id"] for flags in report["flagged"].values() for f in flags}
-    candidates = [json.loads(line) for line in (OUT / "candidates.jsonl").read_text().splitlines()]
+    candidates = _read(OUT / "candidates.jsonl")
     kept = [r for r in candidates if f"{r['id']}#{r['source']}" not in flagged]
-    random.Random(0).shuffle(kept)
-    sources = sorted({r["source"] for r in kept})
+    public = [r for r in kept if r["source"] != VARIANT_SOURCE]
+    random.Random(0).shuffle(public)
+    sources = sorted({r["source"] for r in public})
     per_source = DEV_SIZE // len(sources)
-    dev = [r for s in sources for r in [x for x in kept if x["source"] == s][:per_source]]
+    # The dev split holds public problems only, so a written problem never picks a checkpoint.
+    dev = [r for s in sources for r in [x for x in public if x["source"] == s][:per_source]]
     dev_ids = {r["id"] for r in dev}
-    pool = [r for r in kept if r["id"] not in dev_ids]
+    pool = [r for r in public if r["id"] not in dev_ids] + [r for r in kept if r["source"] == VARIANT_SOURCE]
+    sources = sorted({r["source"] for r in pool})
     (OUT / "pool.jsonl").write_text("".join(json.dumps(r) + "\n" for r in pool))
     (OUT / "dev.jsonl").write_text("".join(json.dumps(r) + "\n" for r in dev))
     volume.commit()
     return {
         "candidates": len(candidates),
+        "written_dropped_as_broken": len(broken),
         "dropped_by_overlap": len(candidates) - len(kept),
         "flagged_by_eval": {k: len(v) for k, v in report["flagged"].items() if v},
         "pool": {s: sum(r["source"] == s for r in pool) for s in sources},
-        "dev": {s: sum(r["source"] == s for r in dev) for s in sources},
+        "dev": {s: sum(r["source"] == s for r in dev) for s in sources if s != VARIANT_SOURCE},
     }
 
 
 @app.local_entrypoint()
 def main() -> None:
     print(json.dumps({"candidates": build.remote()}), flush=True)
+    print(json.dumps(decontaminate.remote(), indent=1), flush=True)
+
+
+@app.local_entrypoint()
+def add_variants() -> None:
     print(json.dumps(decontaminate.remote(), indent=1), flush=True)

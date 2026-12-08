@@ -25,7 +25,7 @@ EVAL_DATASET = "gabrielfior/ministral3-concise-reasoning-eval"
 MAX_MODEL_LEN = 16384
 
 
-def _llama_4_scaling(model: str) -> dict:
+def llama_4_scaling_override(model: str) -> dict:
     """The tower's query scale as a vLLM override: the config.json route reads it only from params.json's field."""
     path = Path(model) / "config.json" if Path(model).is_dir() else Path(hf_hub_download(model, "config.json"))
     rope = json.loads(path.read_text())["text_config"]["rope_parameters"]
@@ -73,7 +73,7 @@ def main() -> None:
         config_format="hf",
         load_format="hf",
         max_model_len=args.max_model_len,
-        hf_overrides=_llama_4_scaling(args.model),
+        hf_overrides=llama_4_scaling_override(args.model),
         seed=args.seed,
     )
     tok = llm.get_tokenizer()

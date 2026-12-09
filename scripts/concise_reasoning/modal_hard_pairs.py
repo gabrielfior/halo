@@ -6,7 +6,7 @@ reasoning (the base's correct reply over the release's wrong one where the relea
 pairs come from step 2's pairs, so the easy-problem savings hold. Every reply is one of the two models' own. Replies
 are graded with Math-Verify, never with the eval's checker (grading.is_correct), which also misreads equal forms.
 
-    modal run --detach scripts/concise_reasoning/modal_hard_pairs.py::sample_release   # 2 H200, shards of the pool
+    modal run --detach scripts/concise_reasoning/modal_hard_pairs.py::sample_release   # 4 H200, shards of the pool
     modal run --detach scripts/concise_reasoning/modal_hard_pairs.py::sample_base      # the release's unsolved ones
     modal run scripts/concise_reasoning/modal_hard_pairs.py::build_pairs               # /vol/hard/pairs/train.jsonl
 """
@@ -21,7 +21,9 @@ from modal_eval import BASE, TRAINED, VLLM_IMAGE
 HARD = Path("/vol/hard")
 SAMPLES = 4
 MAX_TOKENS = 32768
-SHARDS = 2
+SHARDS = 4
+# The release solves MATH level 5 almost always, so most of those problems would yield no pair; a sample of them is kept.
+MATH_L5_KEEP = 400
 CHUNK = 384
 # DPO trains at 24,576 tokens: a pair with a longer reply would be cut mid-reasoning.
 MAX_PAIR_THINK = 23000
@@ -111,7 +113,12 @@ def _sample(model: str, problems: list[dict], out: Path, seed: int) -> dict:
 def sample_shard(shard: int, limit: int = 0) -> dict:
     volume.reload()
     pool = _read(HARD / "pool.jsonl")
-    pool = pool[:limit] if limit else pool
+    if limit:
+        pool = pool[:limit]
+    else:
+        math_l5 = [r for r in pool if r["source"] == "math_l5"]
+        kept = {r["id"] for r in random.Random(0).sample(math_l5, min(MATH_L5_KEEP, len(math_l5)))}
+        pool = [r for r in pool if r["source"] != "math_l5" or r["id"] in kept]
     mine = pool[shard::SHARDS]
     name = "smoke-release" if limit else "release"
     return _sample(TRAINED, mine, HARD / "samples" / f"{name}-{shard}.jsonl", seed=shard)

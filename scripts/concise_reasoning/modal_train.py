@@ -60,6 +60,7 @@ def checks() -> int:
         ["ruff", "format", "--check", "scripts/concise_reasoning"],
         ["pytest", "-q", "-m", "cpu", "tests/cpu/conventions"],
         ["pytest", "-q", "-m", "cpu", "tests/cpu/data/test_decontamination.py", "tests/cpu/data/test_length_pairs.py"],
+        ["pytest", "-q", "-m", "cpu", "tests/cpu/grpo/test_rlvr_accuracy_reward.py", "tests/cpu/rewards"],
     ):
         proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True)
         print("$", " ".join(cmd), "->", proc.returncode, "\n", (proc.stdout + proc.stderr)[-3000:], flush=True)

@@ -1,4 +1,4 @@
-# Concise reasoning, step 3 — online GRPO from v1 (Ministral 3 8B Reasoning Concise) on hard integer-answer problems,
+# Concise reasoning, step 3 — online GRPO from v1 (Ministral 3 8B Reasoning Concise) on hard competition problems,
 # for the White Circle Halo Competition. v1 commits to wrong answers on competition math more often than the base;
 # the accuracy reward alone (1 correct, else 0) trains the hard rows, whose teacher hint is blank, while a quarter of
 # the rows are step 1's MATH and GSM8K prompts with the brevity rules as their teacher hint, so easy problems stay short.
@@ -18,7 +18,8 @@ answer_field: answer
 
 # --- Rewards ---
 rewards:
-  - source: accuracy   # the last \boxed{} equals the integer answer
+  - source: accuracy   # the last \boxed{} equals the answer, up to LaTeX spelling
+    normalize_latex: true
 
 # --- GRPO ---
 beta: 0.02             # KL anchor to v1: the policy with its adapter disabled

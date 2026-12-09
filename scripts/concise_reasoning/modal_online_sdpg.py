@@ -233,12 +233,13 @@ def prepare_hinted_prompts(n_hard: int = 1000) -> dict:
 
 
 @app.function(image=data_image, volumes={"/vol": volume}, timeout=1800)
-def prepare_hard_prompts(n_nebius: int = 300, easy_share: float = 0.25) -> dict:
-    """Step 3's GRPO prompts: the hard pool's integer-answer problems (dev left out) with a blank teacher hint, plus
-    step 1's hinted MATH and GSM8K rows so easy problems keep their brevity teacher, into prompts-hard.jsonl.
+def prepare_hard_prompts(n_nebius: int = 300, n_symbolic: int = 300, easy_share: float = 0.25) -> dict:
+    """Step 3's GRPO prompts: the hard pool's integer-answer problems and up to ``n_symbolic`` MATH level 5 problems
+    whose answer is a fraction, root or multiple of pi (dev left out), each with a blank teacher hint, plus step 1's
+    hinted MATH and GSM8K rows so easy problems keep their brevity teacher, into prompts-hard.jsonl.
 
-    Halo's accuracy reward compares the last \\boxed{} as a string, so only integer answers enter, written without
-    leading zeros; on the release's own probe replies that grading matched Math-Verify on 934 of 940."""
+    The recipe's accuracy term runs with ``normalize_latex``: on the release's own finished probe replies it credits 673
+    of the 679 Math-Verify-correct integer answers and 70 of 77 non-integer ones (42 without it), with no false positive."""
     volume.reload()
     pool = [json.loads(line) for line in Path("/vol/hard/pool.jsonl").read_text().splitlines()]
     hard = [
@@ -252,13 +253,37 @@ def prepare_hard_prompts(n_nebius: int = 300, easy_share: float = 0.25) -> dict:
         for r in pool
         if r["source"] in ("aime_old", "omni", "amc", "nebius_variant") and re.fullmatch(r"-?\d+", r["answer"].strip())
     ]
+    # A short closed form a string match can grade: no words, units, intervals or several answers.
+    symbolic = [
+        {
+            "id": r["id"],
+            "source": "math_l5_symbolic",
+            "prompt": r["problem"],
+            "answer": r["answer"],
+            "teacher_hint": "",
+        }
+        for r in pool
+        if r["source"] == "math_l5"
+        and re.search(r"\\(?:d?frac|sqrt|pi)", r["answer"])
+        and not re.search(r"\\text|\\mbox|\\in|\\cup|[,;<>=]|\\[lg]e", r["answer"])
+        and len(r["answer"]) <= 40
+    ]
+    random.Random(1).shuffle(symbolic)
+    hard += symbolic[:n_symbolic]
     rng = random.Random(0)
     rng.shuffle(hard)
     # The release solves most written problems already (87% in the probe), so a group of them rarely differs.
     nebius = [r for r in hard if r["source"] == "nebius_variant"][:n_nebius]
     hard = [r for r in hard if r["source"] != "nebius_variant"] + nebius
     hinted = [json.loads(line) for line in Path("/vol/online/prompts-hinted.jsonl").read_text().splitlines()]
-    easy = [r for r in hinted if r["source"] in ("math", "gsm8k") and r["teacher_hint"]]
+    hard_prompts = {re.sub(r"\s+", " ", r["prompt"]).strip() for r in hard}
+    easy = [
+        r
+        for r in hinted
+        if r["source"] in ("math", "gsm8k")
+        and r["teacher_hint"]
+        and re.sub(r"\s+", " ", r["prompt"]).strip() not in hard_prompts
+    ]
     rng.shuffle(easy)
     easy = easy[: round(len(hard) * easy_share / (1 - easy_share))]
     rows = hard + easy

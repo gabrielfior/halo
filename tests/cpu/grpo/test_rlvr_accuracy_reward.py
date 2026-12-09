@@ -6,7 +6,9 @@ import time
 
 import pytest
 
+from halo.rewards.graders.verifiable import RLVR_GRADERS, RLVR_REWARD_SOURCES, AccuracyTerm
 from halo.rewards.graders.verifiable import accuracy_reward as _accuracy_reward
+from halo.rewards.terms import parse_reward_terms
 
 
 @pytest.fixture(scope="module")
@@ -117,6 +119,33 @@ def test_fewer_answers_than_completions_raises(accuracy_reward):
     against the wrong rows."""
     with pytest.raises(ValueError):
         accuracy_reward([r"\boxed{1}", r"\boxed{2}"], ["1"])
+
+
+def test_normalize_latex_equates_spellings_of_one_answer(accuracy_reward):
+    """Off by default (shipped recipes keep their grade); on, layout-only LaTeX differences no longer cost a correct
+    answer its reward, while a different value or a different form still scores 0."""
+    pairs = [
+        (r"\boxed{\dfrac{3}{4}}", r"\frac{3}{4}"),
+        (r"\boxed{2\sqrt{3}.}", r"2 \sqrt{3}"),
+        (r"\boxed{\left( 1,\! 2 \right)}", r"(1,2)"),
+        (r"\boxed{\tfrac{\pi}{6}\,}", r"\frac{\pi}{6}"),
+        (r"\boxed{\frac{8}{3}}", r"\frac83"),
+        (r"\boxed{4 + 2\sqrt{3}}", r"4+2\sqrt3"),
+        (r"\boxed{\dfrac{\sqrt3}2}", r"\frac{\sqrt{3}}{2}"),
+    ]
+    completions, answers = [c for c, _ in pairs], [a for _, a in pairs]
+    assert accuracy_reward(completions, answers) == [0.0] * len(pairs)
+    assert accuracy_reward(completions, answers, normalize_latex=True) == [1.0] * len(pairs)
+    wrong = [r"\boxed{\dfrac{4}{3}}", r"\boxed{0.75}", r"\boxed{\rightarrow 2}", r"\boxed{}", r"\boxed{\frac{83}{1}}"]
+    answers = [r"\frac{3}{4}", r"\frac{3}{4}", "2", ".", r"\frac83"]
+    assert accuracy_reward(wrong, answers, normalize_latex=True) == [0.0] * len(wrong)
+
+
+def test_accuracy_term_carries_normalize_latex_to_its_grader():
+    terms = parse_reward_terms([{"source": "accuracy", "normalize_latex": True}], RLVR_REWARD_SOURCES)
+    grader = RLVR_GRADERS[AccuracyTerm](terms[0])
+    assert grader([r"\boxed{\dfrac{1}{2}}"], [r"\frac{1}{2}"]) == [1.0]
+    assert RLVR_GRADERS[AccuracyTerm](AccuracyTerm())([r"\boxed{\dfrac{1}{2}}"], [r"\frac{1}{2}"]) == [0.0]
 
 
 if __name__ == "__main__":

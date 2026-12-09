@@ -29,10 +29,10 @@ Each `rewards:` [term](rewards/README.md) becomes one TRL reward function named 
 
 | `source` | Scores `1.0` when | Options |
 |---|---|---|
-| `accuracy` | the last `\boxed{...}` equals `answer` | none |
+| `accuracy` | the last `\boxed{...}` equals `answer` | `normalize_latex`, default `false`: also equate LaTeX spellings of one answer |
 | `format` | the completion matches `pattern` | `pattern`, default `<think>.*?</think>\s*<answer>.*?</answer>` under `re.DOTALL` |
 
-Accuracy is strict: the answer keeps only its text after a GSM8K `####`, both sides drop `,` and `$`, braces match by depth, and an empty extraction never scores. The environments' grader is looser ([QA benchmarks](../async-grpo/environments/tasks/qa-benchmarks.md#reward)).
+Accuracy is strict: the answer keeps only its text after a GSM8K `####`, both sides drop `,` and `$`, braces match by depth, and an empty extraction never scores. `normalize_latex: true` first maps `\dfrac` and `\tfrac` to `\frac` and drops whitespace, `\left`, `\right`, the spacing commands `\!`, `\,`, `\;`, `\:`, `\ ` and a trailing `.`; `0.5` still differs from `\frac{1}{2}`. The environments' grader is looser ([QA benchmarks](../async-grpo/environments/tasks/qa-benchmarks.md#reward)).
 
 A judge reads the `answer` column as its reference. A veto judge (one listing `checks`) is refused at config time; list `requirements` instead.
 

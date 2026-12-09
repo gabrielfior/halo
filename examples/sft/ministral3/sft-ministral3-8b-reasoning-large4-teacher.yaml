@@ -1,0 +1,53 @@
+# Concise reasoning, step 3 — Ministral 3 8B Reasoning Concise (v1) fine-tuned on Mistral Large 4's correct solutions
+# of hard problems, for the White Circle Halo Competition. v1 stops early and commits to wrong answers on competition
+# math; Large 4 solves the same problems with short reasoning that checks its result. Step 2's chosen replies are
+# mixed in (a third of the teacher rows' count) so easy problems stay short. Rows: scripts/concise_reasoning/
+# modal_teacher_sft.py, from scripts/concise_reasoning/mistral_teacher.py. Checkpoints are picked on the hard dev split.
+# Launch: modal run --detach scripts/concise_reasoning/modal_train.py --script scripts/training/sft.py --config <this>
+#         --output-dir /vol/hard/sft-run/checkpoints   (one H200)
+
+# --- Model ---
+model_name_or_path: /vol/pairs/run2/merged-80   # v1, published as gabrielfior/Ministral-3-8B-Reasoning-Concise
+use_liger_kernel: false               # Liger has no applier for this class
+
+# --- Dataset ---
+dataset: /vol/hard/sft/train.jsonl
+conversation_field: messages
+test_size: 0.02
+
+# --- LoRA (language model projections only; a name list would also adapt Pixtral) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training ---
+train_on_completions_only: true
+assistant_message_template: "[/INST]"   # immediately precedes the assistant content; the span ends at </s>
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+learning_rate: 5.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 10
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+# modal_teacher_sft.py leaves out longer rows, which the trainer would drop.
+max_length: 24576
+packing: false
+
+# --- Output ---
+output_dir: /vol/hard/sft-run/checkpoints
+eval_strategy: steps
+eval_steps: 25
+save_strategy: steps
+save_steps: 25
+save_total_limit: 20     # keep every checkpoint: the best is picked on the dev split
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none

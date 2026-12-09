@@ -90,10 +90,12 @@ def main(
     max_model_len: int = 0,
     name: str = "trained",
     base: bool = True,
+    hint_row: bool = True,
     keep_text: bool = False,
 ) -> None:
-    """--name keeps a candidate's records beside the release's; --no-base skips the base rows already on the volume."""
-    rows = [(BASE, False, "base"), (BASE, True, "base")] if base else []
+    """--name keeps a candidate's records beside the release's; --no-base skips the base rows already on the volume,
+    --no-hint-row the base row told to think efficiently."""
+    rows = [(BASE, False, "base"), *([(BASE, True, "base")] if hint_row else [])] if base else []
     rows.append((trained, False, name))
     jobs = [(m, int(s), h, n, eval_set, limit, max_model_len, keep_text) for m, h, n in rows for s in seeds.split(",")]
     # A small set runs in minutes; its cap keeps a stuck run from spending three hours.

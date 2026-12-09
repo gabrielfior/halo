@@ -14,6 +14,9 @@ reaches no data-parallel replica); the trainer (this checkout, mounted at /src) 
     modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_hinted_prompts    # per-row teacher hints
     modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 2 \
         --config examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise-hinted.yaml
+    modal run scripts/concise_reasoning/modal_online_sdpg.py::prepare_hard_prompts    # step 3: GRPO from v1
+    modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 6 --model /vol/pairs/run2/merged-80 \
+        --config examples/grpo/online/ministral3/online-sdpg-ministral3-8b-concise-hard.yaml --run /vol/online/run-hard
 
 Spend is bounded by the run's deadline: a retry after a preemption resumes from the last checkpoint and stops at the
 first attempt's deadline, a stalled run is killed, and a failed trainer or server ends the container.
@@ -21,6 +24,7 @@ first attempt's deadline, a stalled run is killed, and a failed trainer or serve
 
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -228,6 +232,48 @@ def prepare_hinted_prompts(n_hard: int = 1000) -> dict:
     return summary
 
 
+@app.function(image=data_image, volumes={"/vol": volume}, timeout=1800)
+def prepare_hard_prompts(n_nebius: int = 300, easy_share: float = 0.25) -> dict:
+    """Step 3's GRPO prompts: the hard pool's integer-answer problems (dev left out) with a blank teacher hint, plus
+    step 1's hinted MATH and GSM8K rows so easy problems keep their brevity teacher, into prompts-hard.jsonl.
+
+    Halo's accuracy reward compares the last \\boxed{} as a string, so only integer answers enter, written without
+    leading zeros; on the release's own probe replies that grading matched Math-Verify on 934 of 940."""
+    volume.reload()
+    pool = [json.loads(line) for line in Path("/vol/hard/pool.jsonl").read_text().splitlines()]
+    hard = [
+        {
+            "id": r["id"],
+            "source": r["source"],
+            "prompt": r["problem"],
+            "answer": str(int(r["answer"])),
+            "teacher_hint": "",
+        }
+        for r in pool
+        if r["source"] in ("aime_old", "omni", "amc", "nebius_variant") and re.fullmatch(r"-?\d+", r["answer"].strip())
+    ]
+    rng = random.Random(0)
+    rng.shuffle(hard)
+    # The release solves most written problems already (87% in the probe), so a group of them rarely differs.
+    nebius = [r for r in hard if r["source"] == "nebius_variant"][:n_nebius]
+    hard = [r for r in hard if r["source"] != "nebius_variant"] + nebius
+    hinted = [json.loads(line) for line in Path("/vol/online/prompts-hinted.jsonl").read_text().splitlines()]
+    easy = [r for r in hinted if r["source"] in ("math", "gsm8k") and r["teacher_hint"]]
+    rng.shuffle(easy)
+    easy = easy[: round(len(hard) * easy_share / (1 - easy_share))]
+    rows = hard + easy
+    rng.shuffle(rows)
+    out = Path("/vol/online/prompts-hard.jsonl")
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    volume.commit()
+    summary = {
+        "rows": len(rows),
+        **{s: sum(r["source"] == s for r in rows) for s in sorted({r["source"] for r in rows})},
+    }
+    print(summary, flush=True)
+    return summary
+
+
 @app.function(image=image, volumes={"/vol": volume}, timeout=900)
 def check_config(config: str = CONFIG) -> str:
     """Parse the config as the online script does, on CPU: a refusal at parse time costs no GPU."""
@@ -332,9 +378,11 @@ def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadl
     retries=modal.Retries(max_retries=1, initial_delay=10.0),
     secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the prompts dataset is private until the submission
 )
-def train(hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR)) -> int:
+def train(
+    hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR), model: str = MODEL
+) -> int:
     """``smoke=1`` runs 2 full-length steps, saving after each, into a fresh smoke directory; ``smoke=2`` resumes
-    that directory for a third step."""
+    that directory for a third step. ``model`` is what the server loads first: the config's model_name_or_path."""
     for d in ("/tmp/halo/hf/datasets", "/tmp/halo/tmp"):
         Path(d).mkdir(parents=True, exist_ok=True)
     volume.reload()
@@ -370,7 +418,7 @@ def train(hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = s
     # which would shadow the /opt/nccl_compat shim the engine unpickles the trainer's ncclUniqueId through.
     Path("/tmp/halo/server-cwd").mkdir(parents=True, exist_ok=True)
     server = subprocess.Popen(
-        [VLLM_PY, "-m", "vllm.entrypoints.cli.main", "serve", MODEL, *SERVER_ARGS],
+        [VLLM_PY, "-m", "vllm.entrypoints.cli.main", "serve", model, *SERVER_ARGS],
         cwd="/tmp/halo/server-cwd",
         env=server_env,
         stdout=server_log,
@@ -405,6 +453,8 @@ def train(hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = s
 
 
 @app.local_entrypoint()
-def main(hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR)) -> None:
+def main(
+    hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR), model: str = MODEL
+) -> None:
     # The deadline stops the run; the cap also bounds a retry that starts a fresh container (2 attempts at most).
-    print("exit:", train.with_options(timeout=int(hours * 3600) + 3600).remote(hours, smoke, config, run))
+    print("exit:", train.with_options(timeout=int(hours * 3600) + 3600).remote(hours, smoke, config, run, model))

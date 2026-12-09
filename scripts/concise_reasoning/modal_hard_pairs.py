@@ -6,13 +6,14 @@ reasoning (the base's correct reply over the release's wrong one where the relea
 pairs come from step 2's pairs, so the easy-problem savings hold. Every reply is one of the two models' own. Replies
 are graded with Math-Verify, never with the eval's checker (grading.is_correct), which also misreads equal forms.
 
-    modal run --detach scripts/concise_reasoning/modal_hard_pairs.py::sample_release   # 4 H200, shards of the pool
+    modal run --detach scripts/concise_reasoning/modal_hard_pairs.py::sample_release --minutes 40   # 4 H200, resumable
     modal run --detach scripts/concise_reasoning/modal_hard_pairs.py::sample_base      # the release's unsolved ones
     modal run scripts/concise_reasoning/modal_hard_pairs.py::build_pairs               # /vol/hard/pairs/train.jsonl
 """
 
 import json
 import random
+import time
 from pathlib import Path
 
 import modal
@@ -20,11 +21,13 @@ from modal_eval import BASE, TRAINED, VLLM_IMAGE
 
 HARD = Path("/vol/hard")
 SAMPLES = 4
-MAX_TOKENS = 32768
+# A reply past MAX_PAIR_THINK cannot enter a pair, so sampling stops just above it.
+MAX_TOKENS = 24576
 SHARDS = 4
 # The release solves MATH level 5 almost always, so most of those problems would yield no pair; a sample of them is kept.
 MATH_L5_KEEP = 400
-CHUNK = 384
+# Each chunk waits for its longest reply; 64 problems commit every 20-30 minutes on one H200.
+CHUNK = 64
 # DPO trains at 24,576 tokens: a pair with a longer reply would be cut mid-reasoning.
 MAX_PAIR_THINK = 23000
 STAY_SHORT = 800
@@ -60,8 +63,9 @@ def _solved(answer: str, gold: str) -> bool:
     return bool(answer) and verify(parse(f"${gold}$"), parse(answer))
 
 
-def _sample(model: str, problems: list[dict], out: Path, seed: int) -> dict:
-    """Samples every problem not yet in out, CHUNK at a time, committing after each chunk so a timeout loses one."""
+def _sample(model: str, problems: list[dict], out: Path, seed: int, deadline: float) -> dict:
+    """Samples the problems not yet in out, CHUNK at a time with a commit after each, until the next chunk would
+    likely end past deadline (a time.monotonic() value); a later call resumes where this one stopped."""
     done = {r["id"] for r in _read(out)}
     todo = [p for p in problems if p["id"] not in done]
     llm = LLM(
@@ -79,7 +83,11 @@ def _sample(model: str, problems: list[dict], out: Path, seed: int) -> dict:
         n=SAMPLES, temperature=0.7, top_p=0.95, max_tokens=MAX_TOKENS, seed=seed, skip_special_tokens=False
     )
     out.parent.mkdir(parents=True, exist_ok=True)
+    longest_chunk = 0.0
     for start in range(0, len(todo), CHUNK):
+        if time.monotonic() + 1.5 * longest_chunk > deadline:
+            break
+        began = time.monotonic()
         chunk = todo[start : start + CHUNK]
         outputs = llm.chat([[{"role": "user", "content": p["problem"]}] for p in chunk], params)
         with out.open("a") as f:
@@ -101,16 +109,29 @@ def _sample(model: str, problems: list[dict], out: Path, seed: int) -> dict:
                     )
                 f.write(json.dumps({**p, "model": model, "replies": replies}) + "\n")
         volume.commit()
+        longest_chunk = max(longest_chunk, time.monotonic() - began)
     rows = _read(out)
     return {
+        "todo": len(problems) - len(rows),
         "problems": len(rows),
         "solved_any": sum(any(x["correct"] for x in r["replies"]) for r in rows),
         "solved_none": sum(not any(x["correct"] for x in r["replies"]) for r in rows),
     }
 
 
-@app.function(image=image, gpu="H200", volumes={"/vol": volume}, timeout=150 * 60)
-def sample_shard(shard: int, limit: int = 0) -> dict:
+def _deadline(minutes: int) -> float:
+    # Leaves time for the last commit inside the function timeout (_timeout).
+    return time.monotonic() + (minutes - 3) * 60
+
+
+def _timeout(minutes: int) -> int:
+    return (minutes + 5) * 60
+
+
+@app.function(image=image, gpu="H200", volumes={"/vol": volume}, timeout=_timeout(150))
+def sample_shard(shard: int, limit: int = 0, minutes: int = 150) -> dict:
+    """The run's minutes bound both the sampling (a deadline) and the function's timeout (set by the caller)."""
+    deadline = _deadline(minutes)
     volume.reload()
     pool = _read(HARD / "pool.jsonl")
     if limit:
@@ -119,26 +140,29 @@ def sample_shard(shard: int, limit: int = 0) -> dict:
         math_l5 = [r for r in pool if r["source"] == "math_l5"]
         kept = {r["id"] for r in random.Random(0).sample(math_l5, min(MATH_L5_KEEP, len(math_l5)))}
         pool = [r for r in pool if r["source"] != "math_l5" or r["id"] in kept]
+    # Every chunk mixes the sources, so the first commits already show each source's pair yield.
+    random.Random(0).shuffle(pool)
     mine = pool[shard::SHARDS]
     name = "smoke-release" if limit else "release"
-    return _sample(TRAINED, mine, HARD / "samples" / f"{name}-{shard}.jsonl", seed=shard)
+    return _sample(TRAINED, mine, HARD / "samples" / f"{name}-{shard}.jsonl", seed=shard, deadline=deadline)
 
 
 @app.function(
     image=image,
     gpu="H200",
     volumes={"/vol": volume},
-    timeout=120 * 60,
+    timeout=_timeout(120),
     secrets=[modal.Secret.from_name("hf-gabrielfior")],
 )
-def sample_unsolved_on_base() -> dict:
+def sample_unsolved_on_base(minutes: int = 120) -> dict:
+    deadline = _deadline(minutes)
     volume.reload()
     unsolved = [
         {k: r[k] for k in ("id", "source", "level", "problem", "answer")}
         for r in _samples("release")
         if not any(x["correct"] for x in r["replies"])
     ]
-    return _sample(BASE, unsolved, HARD / "samples" / "base-0.jsonl", seed=100)
+    return _sample(BASE, unsolved, HARD / "samples" / "base-0.jsonl", seed=100, deadline=deadline)
 
 
 def _reply(text: str) -> list[dict]:
@@ -204,17 +228,17 @@ def build_pairs_on_volume() -> dict:
 
 
 @app.local_entrypoint()
-def sample_release(limit: int = 0) -> None:
-    """--limit N samples the first N pool problems only, as a smoke run."""
-    # A smoke run gets a short cap, so a stuck one cannot spend the full run's budget.
-    fn = sample_shard.with_options(timeout=30 * 60) if limit else sample_shard
-    for result in fn.starmap([(s, limit) for s in range(SHARDS)]):
-        print(json.dumps(result), flush=True)
+def sample_release(minutes: int = 150, limit: int = 0) -> None:
+    """Spawns SHARDS H200 runs of at most --minutes each and returns; --limit N samples N pool problems as a smoke run.
+    Worst-case cost is SHARDS x (minutes + 5) H200-minutes; rerunning resumes."""
+    fn = sample_shard.with_options(timeout=_timeout(minutes))
+    for s in range(SHARDS):
+        print(fn.spawn(s, limit, minutes).object_id, flush=True)
 
 
 @app.local_entrypoint()
-def sample_base() -> None:
-    print(json.dumps(sample_unsolved_on_base.remote()), flush=True)
+def sample_base(minutes: int = 120) -> None:
+    print(sample_unsolved_on_base.with_options(timeout=_timeout(minutes)).spawn(minutes).object_id, flush=True)
 
 
 @app.local_entrypoint()

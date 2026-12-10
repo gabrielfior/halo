@@ -482,4 +482,7 @@ def main(
     hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR), model: str = MODEL
 ) -> None:
     # The deadline stops the run; the cap also bounds a retry that starts a fresh container (2 attempts at most).
-    print("exit:", train.with_options(timeout=int(hours * 3600) + 3600).remote(hours, smoke, config, run, model))
+    # Spawned, so a lost local client does not cancel the run under --detach.
+    call = train.with_options(timeout=int(hours * 3600) + 3600).spawn(hours, smoke, config, run, model)
+    print("call:", call.object_id, flush=True)
+    print("exit:", call.get())

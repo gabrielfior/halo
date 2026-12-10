@@ -100,5 +100,8 @@ def main(
     jobs = [(m, int(s), h, n, eval_set, limit, max_model_len, keep_text) for m, h, n in rows for s in seeds.split(",")]
     # A small set runs in minutes; its cap keeps a stuck run from spending three hours.
     fn = run if eval_set == "eval" else run.with_options(timeout=2 * 3600 if max_model_len else 3600)
-    for summary in fn.starmap(jobs):
-        print(json.dumps(json.loads(summary)), flush=True)
+    # Spawned, so under --detach a lost local client cancels nothing; each run commits its own records.
+    calls = [fn.spawn(*job) for job in jobs]
+    print("calls:", " ".join(c.object_id for c in calls), flush=True)
+    for call in calls:
+        print(json.dumps(json.loads(call.get())), flush=True)

@@ -107,8 +107,6 @@ SERVER_ARGS = [
     "hf",
     "--tokenizer-mode",
     "hf",
-    "--max-model-len",
-    "16384",
     "--weight-transfer-config",
     '{"backend":"nccl"}',
     "--return-tokens-as-token-ids",
@@ -443,8 +441,13 @@ def train(
     # `python -m` puts the working directory first on sys.path; the image's /workspace holds the real halo package,
     # which would shadow the /opt/nccl_compat shim the engine unpickles the trainer's ncclUniqueId through.
     Path("/tmp/halo/server-cwd").mkdir(parents=True, exist_ok=True)
+    # The server's window holds the config's longest prompt plus its longest completion, and never less than the
+    # 16,384 tokens the released steps ran with.
+    recipe = (Path("/src") / config).read_text()
+    lengths = (re.search(rf"^{key}:\s*(\d+)", recipe, re.M) for key in ("max_prompt_length", "max_completion_length"))
+    window = max(16384, sum(int(m.group(1)) for m in lengths))
     server = subprocess.Popen(
-        [VLLM_PY, "-m", "vllm.entrypoints.cli.main", "serve", model, *SERVER_ARGS],
+        [VLLM_PY, "-m", "vllm.entrypoints.cli.main", "serve", model, *SERVER_ARGS, "--max-model-len", str(window)],
         cwd="/tmp/halo/server-cwd",
         env=server_env,
         stdout=server_log,

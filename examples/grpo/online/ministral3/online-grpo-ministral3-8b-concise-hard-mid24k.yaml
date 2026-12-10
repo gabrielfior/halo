@@ -1,0 +1,73 @@
+# Concise reasoning, step 3 (fourth try) — online GRPO from v1 (Ministral 3 8B Reasoning Concise) on hard problems
+# v1 sometimes solves, with a longer reply budget, for the White Circle Halo Competition. At 15,360 tokens 41% of
+# v1's replies to these problems were cut and left the loss, so most rollouts taught nothing. This recipe is
+# online-grpo-ministral3-8b-concise-hard-mid.yaml with replies up to 23,552 tokens, one completion per device per
+# micro-step (the same 96 completions per step) to fit the longer sequences.
+# Launch: modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --hours 6 \
+#         --model /vol/pairs/run2/merged-80 --config <this file> --run /vol/online/run-mid24k
+
+# --- Model ---
+model_name_or_path: /vol/pairs/run2/merged-80   # v1, published as gabrielfior/Ministral-3-8B-Reasoning-Concise
+use_liger_kernel: false
+
+# --- Dataset ---
+dataset: /vol/online/prompts-hard-mixed.jsonl
+prompt_field: prompt
+answer_field: answer
+
+# --- Rewards ---
+rewards:
+  - source: accuracy   # the last \boxed{} equals the answer, up to LaTeX spelling
+    normalize_latex: true
+
+# --- GRPO ---
+beta: 0.02             # KL anchor to v1: the policy with its adapter disabled
+num_iterations: 1
+epsilon: 0.2
+num_generations: 8     # hard problems split a group of 8 more often than one of 4
+temperature: 0.7       # the release's recommended sampling
+loss_type: dapo        # length-unbiased: grpo's per-sequence mean rewarded short replies
+use_chunked_grpo_logprobs: true   # 131k vocabulary on long completions
+mask_truncated_completions: true  # a reply cut at the budget leaves the loss instead of scoring 0
+
+# --- LoRA on the language model's attention projections only, as in steps 1 and 2 ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|o_proj)'
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 32   # 1 x 32 x 3 trainer GPUs = 96 completions: 12 prompts x 8
+max_steps: 80          # the launcher's deadline is the backstop
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.5e-05
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 3
+
+# --- Sequence Lengths (the launcher sizes the server's window to their sum, 24,576) ---
+max_prompt_length: 1024
+max_completion_length: 23552
+
+# --- vLLM Generation ---
+use_vllm: true
+vllm_mode: server
+vllm_server_host: 127.0.0.1
+vllm_server_port: 8000
+
+# --- Output ---
+output_dir: checkpoints/online-grpo-ministral3-8b-concise-hard-mid24k
+save_strategy: steps
+save_steps: 5
+save_total_limit: 40     # keep every checkpoint: the best is picked on the dev split
+save_only_model: false   # keep optimizer state so a preempted run resumes exactly
+eval_strategy: "no"
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: true
+num_completions_to_print: 1

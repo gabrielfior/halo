@@ -233,10 +233,12 @@ def prepare_hinted_prompts(n_hard: int = 1000) -> dict:
 
 
 @app.function(image=data_image, volumes={"/vol": volume}, timeout=1800)
-def prepare_hard_prompts(n_nebius: int = 300, n_symbolic: int = 300, easy_share: float = 0.25) -> dict:
+def prepare_hard_prompts(
+    n_nebius: int = 300, n_symbolic: int = 300, easy_share: float = 0.25, out: str = "/vol/online/prompts-hard.jsonl"
+) -> dict:
     """Step 3's GRPO prompts: the hard pool's integer-answer problems and up to ``n_symbolic`` MATH level 5 problems
     whose answer is a fraction, root or multiple of pi (dev left out), each with a blank teacher hint, plus step 1's
-    hinted MATH and GSM8K rows so easy problems keep their brevity teacher, into prompts-hard.jsonl.
+    hinted MATH and GSM8K rows (``easy_share`` of the total) so easy problems keep their brevity teacher, into ``out``.
 
     The recipe's accuracy term runs with ``normalize_latex``: on the release's own finished probe replies it credits 673
     of the 679 Math-Verify-correct integer answers and 70 of 77 non-integer ones (42 without it), with no false positive."""
@@ -288,8 +290,7 @@ def prepare_hard_prompts(n_nebius: int = 300, n_symbolic: int = 300, easy_share:
     easy = easy[: round(len(hard) * easy_share / (1 - easy_share))]
     rows = hard + easy
     rng.shuffle(rows)
-    out = Path("/vol/online/prompts-hard.jsonl")
-    out.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    Path(out).write_text("".join(json.dumps(r) + "\n" for r in rows))
     volume.commit()
     summary = {
         "rows": len(rows),

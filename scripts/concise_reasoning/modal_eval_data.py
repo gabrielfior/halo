@@ -193,6 +193,9 @@ TRAINING_FILES = {
     "step1_hinted": "/vol/online/prompts-hinted.jsonl",
     "step2_v1_pairs": "/vol/pairs/train.jsonl",
     "step2_mix_prompts": "/vol/pairs/mix/prompts.jsonl",
+    "step3_hard_prompts": "/vol/online/prompts-hard-only.jsonl",
+    "step3_mixed_prompts": "/vol/online/prompts-hard-mixed.jsonl",
+    "step3_hinted_prompts": "/vol/online/prompts-hard-hinted.jsonl",
 }
 EVAL_FILES = {
     "heldout_math_gsm8k": "/vol/eval/eval.jsonl",

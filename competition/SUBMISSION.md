@@ -58,7 +58,7 @@ Each point below gives the base model first, then the trained model:
 | Share cut off at the 16k limit, HMMT February 2025 (8 seeds) | 0.9 | 0.725 |
 | Accuracy, AIME 2024 and 2025, 40,960-token context (4 seeds) | 0.6333 | 0.6458 |
 | Accuracy, HMMT February 2025, 40,960-token context (4 seeds) | 0.4583 | 0.3917 |
-| Reasoning tokens on the 36 hard problems the base always solves, 40,960-token context | 15830 | 9280 |
+| Reasoning tokens, AIME 2024 and 2025, on the problems the base solves at all 4 seeds, 40,960-token context | 15830 | 9280 |
 | Share cut off at the 40,960 limit, AIME 2024 and 2025 (4 seeds) | 0.3292 | 0.2583 |
 
 The base model told to think efficiently (`--hint`) scores below the trained model, again base row first:

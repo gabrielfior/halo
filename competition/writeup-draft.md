@@ -215,6 +215,8 @@ python scripts/concise_reasoning/eval_concise.py --model <model> --seed <seed>  
 
 ### 5.1 MATH and GSM8K
 
+![Reasoning tokens against accuracy on MATH and GSM8K. The trained model sits up and to the left of the base model and of the base model told to think efficiently, on both datasets.](https://raw.githubusercontent.com/gabrielfior/halo/work/competition/writeup-assets/tokens-vs-accuracy.png)
+
 The table in section 1.3 holds the main result. The gain is larger than the seed noise: the trained model's worst
 seed beats the base model's best seed on MATH, 0.858 against 0.817, and on GSM8K, 0.901 against 0.868. It also
 beats the best seed of the base model told to think efficiently, 0.834 on MATH and 0.878 on GSM8K.

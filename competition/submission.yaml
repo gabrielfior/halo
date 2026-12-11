@@ -106,7 +106,7 @@ result:
     - {label: "share cut off at the 16k context limit, HMMT February 2025, 8 seeds", baseline: 0.9, value: 0.725}
     - {label: "accuracy, AIME 2024 and 2025, 4 seeds, 40,960-token context", baseline: 0.6333, value: 0.6458}
     - {label: "accuracy, HMMT February 2025, 4 seeds, 40,960-token context", baseline: 0.4583, value: 0.3917}
-    - {label: "reasoning tokens on the 36 hard problems the base solved at all 4 seeds, 40,960-token context", baseline: 15830, value: 9280}
+    - {label: "reasoning tokens, AIME 2024 and 2025, on the problems the base solved at all 4 seeds, 40,960-token context", baseline: 15830, value: 9280}
     - {label: "share cut off at the 40,960-token limit, AIME 2024 and 2025, 4 seeds", baseline: 0.3292, value: 0.2583}
 
 # ------------------------------------------------------------------------------------------------------------

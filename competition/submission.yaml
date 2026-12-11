@@ -54,7 +54,7 @@ base_commit: "f872dce7b4711790923f7981f4140d48be60b4d3"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python scripts/training/preference/dpo.py examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none"       # ONE command that reproduces your result
+  command: "python scripts/training/preference/dpo.py examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none --output_dir=/tmp/dpo-ministral3-concise"       # ONE command that reproduces your result
   config: "examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.

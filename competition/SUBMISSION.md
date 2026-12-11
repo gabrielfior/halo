@@ -75,7 +75,7 @@ The records for every point are in `competition/artifacts/`.
 ## How to reproduce
 
 ```bash
-python scripts/training/preference/dpo.py examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none
+python scripts/training/preference/dpo.py examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none --output_dir=/tmp/dpo-ministral3-concise
 ```
 
 This retrains step 2 on one GPU from the published step-1 model and pairs: 104 minutes on an H200. Step 1 ran

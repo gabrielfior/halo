@@ -124,3 +124,46 @@ Each addition comes with CPU tests.
   driver [`halo/data/decontamination.py`](https://github.com/gabrielfior/halo/blob/work/halo/data/decontamination.py).
 - The [concise-reasoning recipe page](https://github.com/gabrielfior/halo/blob/work/agent-docs/training-methods/distillation/concise-reasoning.md) and a
   [cookbook for Ministral 3](https://github.com/gabrielfior/halo/blob/work/human-docs/cookbooks/halo-ministral3-concise-cookbook.md).
+
+## 3. Data and decontamination
+
+### 3.1 Training data
+
+The released model trained only on its own replies. The prompts and reference answers come from public train
+splits, and the one hand-written text is the teacher's instruction quoted in section 2.2.
+
+| Step | Rows | Source |
+|---|---|---|
+| 1 | 2,981 | MATH train below level 5, `DigitalLearningGmbH/MATH-lighteval` |
+| 1 | 2,000 | GSM8K train, `openai/gsm8k` |
+| 1 | 1,500 | ARC Challenge and Easy train, `allenai/ai2_arc` |
+| 1 | 1,500 | `allenai/RLVR-IFeval` |
+| 2 | 2,616 pairs | Replies of the step-1 model to the step-1 math and ARC prompts |
+
+Both steps are in the [train dataset](https://huggingface.co/datasets/gabrielfior/ministral3-concise-reasoning-train).
+The prompt builder drops any prompt that matches a MATH-500, GSM8K test, IFEval or MMLU-Pro prompt before step 1.
+The experiments in section 6 did use outside text, Mistral Large 4 solutions and problem variants written through
+Nebius, and none of it reached the released model.
+
+### 3.2 Eval set and overlap audit
+
+The result's eval set holds 971 MATH and 1,068 GSM8K test problems, and none of them was used to pick a checkpoint.
+It started from 2,069 candidates. I removed the 30 that share half of their word 8-grams with a step-1 prompt.
+
+[`scripts/before_training/check_eval_overlap.py`](https://github.com/gabrielfior/halo/blob/work/scripts/before_training/check_eval_overlap.py) then compared
+every training file with every eval set. It flags exact matches, one text inside the other, a shared word 13-gram,
+half of either side's word 8-grams, or a 0.8 character ratio on short texts, and it ignores wording found in three or
+more rows, such as an answer-format sentence. A flag with the same numbers on both sides is a duplicate, and one with
+other numbers is a sibling.
+
+For the released model's files against the result's eval set, the audit finds no exact match. It flags one
+duplicate, and I read it: the two MATH problems share their opening sentence and ask for the minimum of different
+expressions. The rest are 35 siblings in step 1 and 24 in step 2, the same kind of problem with other values. The
+full report, with both texts of every flag, is
+[`competition/artifacts/decontamination.json`](https://github.com/gabrielfior/halo/blob/work/competition/artifacts/decontamination.json).
+
+IFEval is an in-domain check, not a held-out one. Step 1 trained on 1,500 RLVR-IFeval prompts, which use IFEval's
+constraint types. IFEval's checks never graded them: these rows have no boxed answer, so they score 0 in every sample
+and only get the pull toward the teacher. The audit flags 7 IFEval items that share a constraint sentence with a
+training prompt, and section 5 reports IFEval without them too. IFBench is the held-out instruction-following check,
+and the audit finds no overlap with it.

@@ -7,7 +7,7 @@
 # Launch: modal run --detach scripts/concise_reasoning/modal_train.py --config <this file> --output-dir /vol/pairs/run3/checkpoints
 
 # --- Model ---
-model_name_or_path: gabrielfior/Ministral-3-8B-Reasoning-Concise-Step1-Hinted   # step 1 with per-prompt hints (checkpoint 10), merged
+model_name_or_path: gabrielfior/Ministral-3-8B-Reasoning-Concise-Step1-Hinted   # not published: merge checkpoint 10 of online-sdpg-ministral3-8b-concise-hinted.yaml and point here
 use_liger_kernel: false
 
 # --- Dataset ---

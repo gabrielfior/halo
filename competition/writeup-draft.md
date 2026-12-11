@@ -287,3 +287,50 @@ of shorter reasoning. None beat the release. Each page linked below has the reci
 
 On hard problems the release mostly fails by running out of context. Every signal I tried removed those cut-offs
 by making the model commit to an answer sooner, right or wrong.
+
+## 7. Limits
+
+- The hardest problems lose accuracy. With a 40,960-token context the trained model only matches the base on AIME,
+  trails the base told to think efficiently there (0.646 against 0.704), and drops from 0.458 to 0.392 on HMMT.
+  Shorter reasoning is the wrong trade when a problem needs long reasoning.
+- Part of every gain at 16,384 tokens comes from fewer replies cut off at the limit, which score 0. GSM8K, where
+  the base model is rarely cut off, shows the gain holds without that effect.
+- The reported evals cover math, instruction following and knowledge. Tool use, coding and long-context tasks are
+  not part of them, and GPQA Diamond was not run because it is gated on the Hub.
+- IFEval and MMLU-Pro ran at one seed. IFEval is in-domain, as section 3.2 explains.
+- HMMT's symbolic answers are graded by string match, which undercounts both models.
+- Each step was trained once, and its checkpoint was picked on MATH-500 and GSM8K problems. Both steps lose accuracy
+  if trained past the released checkpoint, so a rerun needs the same checkpoint selection.
+- One model, at 8B parameters.
+
+## 8. How to reproduce
+
+Everything runs from the public fork, branch `work`. The eval scores one model at one seed on one GPU, in Halo's
+public vLLM image:
+
+```bash
+docker run --rm --gpus all -v "$PWD:/workspace" -w /workspace --entrypoint python \
+    public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 scripts/concise_reasoning/eval_concise.py \
+    --model gabrielfior/Ministral-3-8B-Reasoning-Concise --seed 0
+```
+
+Run it for seeds 0, 1 and 2, on the base model `mistralai/Ministral-3-8B-Reasoning-2512` too, and add `--hint` for
+the base model told to think efficiently.
+
+Step 2 retrains from the published step-1 model and pairs on one GPU, in about 104 minutes on an H200:
+
+```bash
+python scripts/training/preference/dpo.py \
+    examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none
+```
+
+Step 1 runs on Modal, in one 4× H200 container with vLLM on one GPU and torchrun on the other three:
+
+```bash
+modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --run /vol/online/repro
+```
+
+It saves a checkpoint every 5 steps, and the release is checkpoint 10, merged with
+`modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run online/repro --step 10`. The
+[cookbook](https://github.com/gabrielfior/halo/blob/work/human-docs/cookbooks/halo-ministral3-concise-cookbook.md) walks through both steps outside Modal,
+including merging the LoRA after each step.

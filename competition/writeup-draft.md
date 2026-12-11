@@ -3,7 +3,9 @@
 Team lead: @gabrielfior
 
 Model: [gabrielfior/Ministral-3-8B-Reasoning-Concise](https://huggingface.co/gabrielfior/Ministral-3-8B-Reasoning-Concise)
-· Code: public fork of Halo, branch `work` (link to add)
+· Datasets: [train](https://huggingface.co/datasets/gabrielfior/ministral3-concise-reasoning-train),
+[eval](https://huggingface.co/datasets/gabrielfior/ministral3-concise-reasoning-eval)
+· Code: [gabrielfior/halo, branch `work`](https://github.com/gabrielfior/halo/tree/work)
 · Track: `ft-mistral`, White Circle Halo Competition
 
 ## 1. What and why
@@ -37,7 +39,7 @@ model and scores 4.7 points higher. It also beats the base model told to think e
 
 Reasoning tokens count only the 1,537 problems the base model solves at every seed, so all three models face the
 same problems. Each number averages three samples per problem, seeds 0 to 2, at temperature 0.7 and top-p 0.95,
-with a 16,384-token context on one H200 under vLLM 0.32.0. The records are in `competition/artifacts/eval/`.
+with a 16,384-token context on one H200 under vLLM 0.32.0. The records are in [`competition/artifacts/eval/`](https://github.com/gabrielfior/halo/tree/work/competition/artifacts/eval).
 
 Halo trains the model in two steps, with LoRA on the attention projections only. Step 1 is online
 self-distillation toward the same model told to be concise. Step 2 is DPO on pairs of two correct answers, where
@@ -88,7 +90,8 @@ train set's reference answer.
 That check is the same answer-matching function the eval uses, so I regraded every pair with Math-Verify, an
 independent grader. It accepts 5,220 of the 5,232 replies. I read the other 12, and all are correct answers in a
 form Math-Verify does not parse, such as the letter list `B, C` or `43_5` in base 5. The report is in
-`competition/artifacts/training/step2-pairs-math-verify.json`, from `scripts/concise_reasoning/regrade_pairs.py`.
+[`step2-pairs-math-verify.json`](https://github.com/gabrielfior/halo/blob/work/competition/artifacts/training/step2-pairs-math-verify.json), from
+[`scripts/concise_reasoning/regrade_pairs.py`](https://github.com/gabrielfior/halo/blob/work/scripts/concise_reasoning/regrade_pairs.py).
 
 That gives 2,616 pairs: 1,482 MATH, 617 GSM8K and 517 ARC. The median chosen reply reasons for 277 tokens and the
 median rejected one for 603. DPO runs one epoch of 161 steps on one H200, with beta 0.1 and learning rate 1e-6.
@@ -98,7 +101,7 @@ Checkpoint 80 is the released model.
 
 Both steps save every few steps, because training longer keeps shortening the reasoning and then costs accuracy.
 I scored each checkpoint on MATH-500 and 500 GSM8K test problems at two seeds, and the result's eval set leaves all of
-these out. The numbers are in [competition/experiments/overtraining.md](experiments/overtraining.md).
+these out. The numbers are in [`competition/experiments/overtraining.md`](https://github.com/gabrielfior/halo/blob/work/competition/experiments/overtraining.md).
 
 ### 2.5 What this entry adds to Halo
 

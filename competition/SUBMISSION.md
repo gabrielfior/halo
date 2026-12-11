@@ -19,7 +19,7 @@ steps, with LoRA on its attention projections only. First, online self-distillat
 each token is pulled toward the same model told to think efficiently, with a KL anchor to the base. Second, DPO
 (`examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml`) on 2,616 pairs of two correct answers
 from the step-1 model, where the shorter reasoning is preferred. Since both answers in a pair are correct, the pairs
-teach length, never correctness. All training text is the model's own. The data, training and eval code is in
+teach length, never correctness. Every training reply is the model's own, and the prompts come from public train splits. The data, training and eval code is in
 `scripts/concise_reasoning/`.
 
 ## Result
@@ -121,7 +121,7 @@ verified-correct answers, updating only the attention layers. What this entry ad
   replies cut off at the context limit (8.6% to 3.9%).
 - Part of the accuracy gain is fewer replies cut off at the 16,384-token limit.
 - Both steps overshoot when trained longer: past the released checkpoints, the reasoning kept shrinking and
-  accuracy fell. The released steps were picked by eval on MATH-500 and 250 GSM8K test problems, which the result's
+  accuracy fell. The released steps were picked by eval on 250 MATH-500 problems and 250 GSM8K test problems, which the result's
   eval set leaves out.
 - Competition math (AIME, HMMT) runs into the 16,384-token context. The base model is cut off on 75% of its AIME
   replies and 90% of its HMMT replies, so those points mostly measure which model finishes in time. With a
@@ -134,8 +134,8 @@ verified-correct answers, updating only the attention layers. What this entry ad
   none and score 0 in every sample, so they only get the pull toward the model told to be brief. The audit
   (`scripts/concise_reasoning/modal_eval_data.py::audit`, report in `competition/artifacts/decontamination.json`)
   compares every training file with every eval set and finds no training prompt that is the same problem as an eval
-  item. 7 IFEval items share a constraint sentence with a training prompt; without them (534 items) IFEval reads
-  0.706 to 0.7753 at prompt level and 0.7908 to 0.8309 at instruction level, as reported.
+  item. 4 IFEval items share a constraint sentence with a training prompt of the released model; without them (537
+  items) IFEval reads 0.7058 to 0.7747 at prompt level and 0.7906 to 0.8305 at instruction level, as reported.
 - One model size (8B) only.
 
 ## Acknowledgment

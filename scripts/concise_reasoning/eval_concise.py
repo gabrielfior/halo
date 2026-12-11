@@ -2,11 +2,11 @@
 
 Runs in Halo's public vLLM image with nothing installed. The eval set (1,000 MATH test problems outside MATH-500 and
 GSM8K's test problems, minus the ones used to pick checkpoints and any near duplicate of a training prompt) comes
-from a HuggingFace dataset, private until the submission: set HF_TOKEN to a token that can read it. One sample
+from the public HuggingFace dataset below, so no token is needed. One sample
 per problem at the release's sampling (temperature 0.7, top-p 0.95), seeded by --seed; --hint appends the brevity
 instruction to every problem, the prompt-only baseline.
 
-    docker run --rm --gpus all -e HF_TOKEN -v "$PWD:/workspace" -w /workspace --entrypoint python \
+    docker run --rm --gpus all -v "$PWD:/workspace" -w /workspace --entrypoint python \
         public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 scripts/concise_reasoning/eval_concise.py \
         --model gabrielfior/Ministral-3-8B-Reasoning-Concise --seed 0
 

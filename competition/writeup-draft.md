@@ -114,9 +114,9 @@ Each addition comes with CPU tests.
   [`scripts/before_training/build_length_pairs.py`](https://github.com/gabrielfior/halo/blob/work/scripts/before_training/build_length_pairs.py) with its
   driver [`halo/data/length_pairs.py`](https://github.com/gabrielfior/halo/blob/work/halo/data/length_pairs.py), and graders for math, IFEval constraints, tool
   calls and JSON in [`halo/rewards/graders/reply_checks.py`](https://github.com/gabrielfior/halo/blob/work/halo/rewards/graders/reply_checks.py).
-- The Llama 4 query scale in exported Ministral 3 configs,
-  [`halo/checkpoint/config_export.py`](https://github.com/gabrielfior/halo/blob/work/halo/checkpoint/config_export.py). Without it, vLLM applied no scale past
-  16,384 positions.
+- Exported Ministral 3 configs now carry the Llama 4 query scale under `llama_4_scaling`, the key vLLM reads,
+  [`halo/checkpoint/config_export.py`](https://github.com/gabrielfior/halo/blob/work/halo/checkpoint/config_export.py). Without it, vLLM served a merged
+  checkpoint with no scale past 16,384 positions.
 - An opt-in LaTeX normalization in Halo's accuracy reward, so fraction and root answers grade correctly,
   [`halo/rewards/graders/verifiable.py`](https://github.com/gabrielfior/halo/blob/work/halo/rewards/graders/verifiable.py).
 - The train and eval overlap check behind the audit in section 3,
@@ -160,13 +160,13 @@ For the released model's files against the result's eval set, the audit finds no
 duplicate, and I read it: the two MATH problems share their opening sentence and ask for the minimum of different
 expressions. The rest are 35 siblings in step 1 and 24 in step 2, the same kind of problem with other values. Against
 the MATH-500 problems used to pick checkpoints, the audit flags 4 more duplicates, and each is a different question
-on a shared setup, such as \(\theta = c\) against \(z = c\) in cylindrical coordinates. The
+on a shared setup, such as θ = c against z = c in cylindrical coordinates. The
 full report, with both texts of every flag, is
 [`competition/artifacts/decontamination.json`](https://github.com/gabrielfior/halo/blob/work/competition/artifacts/decontamination.json).
 
 IFEval is an in-domain check, not a held-out one. Step 1 trained on 1,500 RLVR-IFeval prompts, which use IFEval's
 constraint types. IFEval's checks never graded them: these rows have no boxed answer, so they score 0 in every sample
-and only get the pull toward the teacher. The audit flags 7 IFEval items that share a constraint sentence with a
+and only get the pull toward the teacher. The audit flags 4 IFEval items that share a constraint sentence with a
 training prompt, and section 5 reports IFEval without them too. IFBench is the held-out instruction-following check,
 and the audit finds no overlap with it.
 
@@ -191,8 +191,9 @@ with the instruction from section 2.2 added to each prompt. The MATH and GSM8K s
 
 Each sample uses temperature 0.7 and top-p 0.95, the release's recommended sampling, with a fixed seed per run. vLLM
 0.32.0 serves each model on one H200, in Halo's public image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0`.
-The eval passes Ministral 3's long-context query scale to vLLM, which does not read it from `config.json` on its
-own, so both models attend correctly past 16,384 positions.
+Ministral 3 scales its attention queries past 16,384 positions. The base model's `config.json` keeps that scale
+under a key vLLM does not read, so the eval passes it to vLLM as an override for every model, and both models attend
+the same way at long context.
 
 Reasoning tokens are the tokens before the model's `[/THINK]` marker. A reply that hits the context limit before
 it closes its reasoning counts as cut off and scores 0, so running out of room costs both accuracy and length.
@@ -232,15 +233,15 @@ on MATH and from 2,254 to 257 on GSM8K.
 
 | Eval | Base | Trained | Reasoning tokens, base to trained |
 |---|---|---|---|
-| IFEval, prompt-level strict, 1 seed | 0.706 | **0.774** | not recorded |
-| IFEval, instruction-level strict, 1 seed | 0.791 | **0.831** | not recorded |
+| IFEval, prompt-level strict, 1 seed | 0.706 | **0.774** | 1,941 to 852 |
+| IFEval, instruction-level strict, 1 seed | 0.791 | **0.831** | |
 | IFBench, prompt-level loose, 3 seeds | 0.324 | **0.357** | 4,468 to 1,773 |
 | IFBench, prompt-level strict, 3 seeds | 0.254 | **0.308** | |
-| MMLU-Pro, 1,000 test questions, 1 seed | 0.671 | **0.686** | not recorded |
+| MMLU-Pro, 1,000 test questions, 1 seed | 0.671 | **0.686** | 4,446 to 2,125 |
 
 Shorter reasoning did not cost instruction following or knowledge on these checks. IFBench is the held-out one, and
 part of its gain is again fewer cut-offs, 8.6% to 3.9%. IFEval is in-domain, as section 3.2 explains. Without the
-7 IFEval items the audit flags, it reads 0.706 to 0.775 at prompt level and 0.791 to 0.831 at instruction level,
+4 IFEval items the audit flags, it reads 0.706 to 0.775 at prompt level and 0.791 to 0.831 at instruction level,
 within 0.001 of the full set. IFEval and MMLU-Pro ran at one seed only.
 
 ### 5.3 Competition math
@@ -267,8 +268,8 @@ The records for every eval are in [`competition/artifacts/`](https://github.com/
 
 ## 6. What did not work
 
-After the release, I tried five more ideas, mostly aimed at the hardest problems, where section 5.3 shows the cost
-of shorter reasoning. None beat the release. Each page linked below has the recipe, the numbers and the decision.
+Five ideas did not make it into the release. The first came up while building it; the other four came after and
+aimed at the hardest problems, where section 5.3 shows the cost of shorter reasoning. None beat the release. Each page linked below has the recipe, the numbers and the decision.
 
 - Training either step longer. Reasoning keeps getting shorter and accuracy falls. Step 1 dropped from 0.818
   to 0.658 on MATH-500 between checkpoints 10 and 15, and step 2 at learning rate 5e-6 fell to 0.556.
@@ -324,7 +325,9 @@ python scripts/training/preference/dpo.py \
     examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none
 ```
 
-Step 1 runs on Modal, in one 4× H200 container with vLLM on one GPU and torchrun on the other three:
+Step 1 runs on Modal, in one 4× H200 container with vLLM on one GPU and torchrun on the other three. It reads its
+prompts from the public train dataset and keeps its checkpoints on a Modal volume named `concise-reasoning`, which
+the launcher creates. It needs a Modal secret named `hf-gabrielfior` holding any HuggingFace token as `HF_TOKEN`:
 
 ```bash
 modal run --detach scripts/concise_reasoning/modal_online_sdpg.py --run /vol/online/repro
@@ -341,25 +344,25 @@ Models:
 
 | Model | Use |
 |---|---|
-| `mistralai/Ministral-3-8B-Reasoning-2512`, Mistral AI | Base model of every step |
+| `mistralai/Ministral-3-8B-Reasoning-2512` at revision `f92c85ca`, Mistral AI | Base model of every step |
 | `mistral-large-4-0`, Mistral AI, through the Mistral API and OpenRouter | Teacher solutions, section 6 only |
 | `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `openai/gpt-oss-120b`, `zai-org/GLM-5.3-Flash`, through Nebius | Problem variants and their checks, section 6 only |
 
-Datasets:
+Datasets, at the Hub revision each had when this work ran; none has changed since:
 
-| Dataset | Use |
-|---|---|
-| `DigitalLearningGmbH/MATH-lighteval`, train and test | Step 1 and 2 prompts, and the MATH eval problems |
-| `openai/gsm8k`, `main`, train and test | Step 1 and 2 prompts, and the GSM8K eval problems |
-| `allenai/ai2_arc`, ARC-Challenge and ARC-Easy, train | Step 1 and 2 prompts |
-| `allenai/RLVR-IFeval`, train | Step 1 prompts |
-| `HuggingFaceH4/MATH-500`, test | Checkpoint selection |
-| `google/IFEval` | Eval |
-| `allenai/IFBench`, at commit `36e538d6` | Eval |
-| `TIGER-Lab/MMLU-Pro`, test | Eval |
-| `HuggingFaceH4/aime_2024`, `MathArena/aime_2025`, `MathArena/hmmt_feb_2025` | Eval |
-| `di-zhang-fdu/AIME_1983_2024`, `AI-MO/aimo-validation-amc`, `KbsdJames/Omni-MATH` | Hard problems, section 6 only |
-| `NousResearch/hermes-function-calling-v1` | Tool-call and JSON pairs, section 6 only |
+| Dataset | Revision | Use |
+|---|---|---|
+| `DigitalLearningGmbH/MATH-lighteval`, train and test | `0530c786` | Step 1 and 2 prompts, and the MATH eval problems |
+| `openai/gsm8k`, `main`, train and test | `740312ad` | Step 1 and 2 prompts, and the GSM8K eval problems |
+| `allenai/ai2_arc`, ARC-Challenge and ARC-Easy, train | `210d026f` | Step 1 and 2 prompts |
+| `allenai/RLVR-IFeval`, train | `47c03c73` | Step 1 prompts |
+| `HuggingFaceH4/MATH-500`, test | `6e4ed1a2` | Checkpoint selection |
+| `google/IFEval` | `966cd895` | Eval |
+| `allenai/IFBench`, from GitHub | commit `36e538d6` | Eval |
+| `TIGER-Lab/MMLU-Pro`, test | `b189ec76` | Eval |
+| `HuggingFaceH4/aime_2024`, `MathArena/aime_2025`, `MathArena/hmmt_feb_2025` | `2fe88a2f`, `c94da77e`, `6fdc4277` | Eval |
+| `di-zhang-fdu/AIME_1983_2024`, `AI-MO/aimo-validation-amc`, `KbsdJames/Omni-MATH` | `3e2cc863`, `69d78a4a`, `40ba231d` | Hard problems, section 6 only |
+| `NousResearch/hermes-function-calling-v1` | `dae3e1d2` | Tool-call and JSON pairs, section 6 only |
 
 Software: Halo by White Circle and its public images `halo:hopper-1.3.0` and `halo:vllm-0.32.0-1.3.0`,
 vLLM 0.32.0, Math-Verify 0.9.0, lm-eval 0.4.9 for the IFEval checker, and Ai2's IFBench `evaluation_lib` at commit

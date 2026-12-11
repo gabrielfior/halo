@@ -400,7 +400,7 @@ def _watch(trainer: subprocess.Popen, server: subprocess.Popen, log: Path, deadl
     volumes={"/vol": volume},
     timeout=10 * 3600,
     retries=modal.Retries(max_retries=1, initial_delay=10.0),
-    secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the prompts dataset is private until the submission
+    secrets=[modal.Secret.from_name("hf-gabrielfior")],  # any HF token: the prompts dataset is public
 )
 def train(
     hours: float = 8.0, smoke: int = 0, config: str = CONFIG, run: str = str(RUN_DIR), model: str = MODEL

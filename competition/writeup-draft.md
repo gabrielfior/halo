@@ -210,3 +210,55 @@ One command scores a model on the main set:
 ```bash
 python scripts/concise_reasoning/eval_concise.py --model <model> --seed <seed>   # add --hint for the instructed base
 ```
+
+## 5. Results
+
+### 5.1 MATH and GSM8K
+
+The table in section 1.3 holds the main result. The gain is larger than the seed noise: the trained model's worst
+seed beats the base model's best seed on MATH, 0.858 against 0.817, and on GSM8K, 0.901 against 0.868. It also
+beats the best seed of the base model told to think efficiently, 0.834 on MATH and 0.878 on GSM8K.
+
+Part of the MATH gain comes from fewer replies cut off at the context limit. The cut-off share fell by 6.9 points
+while accuracy rose by 5.0, and a cut-off reply always scores 0. GSM8K shows the gain without that effect: the base
+model is cut off on only 1.3% of it, and accuracy still rose by 4.4 points.
+
+Counted over every problem rather than only those the base model solves, reasoning falls from 4,507 to 2,183 tokens
+on MATH and from 2,254 to 257 on GSM8K.
+
+### 5.2 Instruction following and knowledge
+
+| Eval | Base | Trained | Reasoning tokens, base to trained |
+|---|---|---|---|
+| IFEval, prompt-level strict, 1 seed | 0.706 | **0.774** | not recorded |
+| IFEval, instruction-level strict, 1 seed | 0.791 | **0.831** | not recorded |
+| IFBench, prompt-level loose, 3 seeds | 0.324 | **0.357** | 4,468 to 1,773 |
+| IFBench, prompt-level strict, 3 seeds | 0.254 | **0.308** | |
+| MMLU-Pro, 1,000 test questions, 1 seed | 0.671 | **0.686** | not recorded |
+
+Shorter reasoning did not cost instruction following or knowledge on these checks. IFBench is the held-out one, and
+part of its gain is again fewer cut-offs, 8.6% to 3.9%. IFEval is in-domain, as section 3.2 explains. Without the
+7 IFEval items the audit flags, it reads 0.706 to 0.775 at prompt level and 0.791 to 0.831 at instruction level,
+within 0.001 of the full set. IFEval and MMLU-Pro ran at one seed only.
+
+### 5.3 Competition math
+
+| | Base | Base told to think efficiently | Trained |
+|---|---|---|---|
+| AIME 2024 and 2025, 16,384 context, 8 seeds | 0.244 | 0.304 | **0.423** |
+| HMMT February 2025, 16,384 context, 8 seeds | 0.088 | 0.113 | **0.213** |
+| Cut off, AIME, 16,384 context | 75.4% | 69.6% | **54.6%** |
+| AIME 2024 and 2025, 40,960 context, 4 seeds | 0.633 | **0.704** | 0.646 |
+| HMMT February 2025, 40,960 context, 4 seeds | 0.458 | **0.467** | 0.392 |
+| Reasoning tokens, AIME, 40,960 context | 15,830 | 14,098 | **9,280** |
+| Reasoning tokens, HMMT, 40,960 context | 18,758 | 18,114 | **13,821** |
+
+Reasoning tokens count the problems the base model solves at every seed.
+
+At 16,384 tokens the trained model wins mostly because it finishes in time: the base model is cut off on three
+quarters of its AIME replies. At 40,960 tokens, where most replies finish, the gain disappears. The trained model
+still reasons 26% to 41% less, but it only matches the base on AIME and loses 6.7 points on HMMT. With 30 HMMT
+problems and four seeds that drop is about the size of the seed spread (0.333 to 0.467 for the trained model), but
+it points the same way as the experiments in section 6: on the hardest problems, shorter reasoning costs accuracy.
+
+The records for every eval are in [`competition/artifacts/`](https://github.com/gabrielfior/halo/tree/work/competition/artifacts).

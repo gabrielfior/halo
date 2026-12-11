@@ -46,3 +46,59 @@ the shorter one wins. Section 2 describes both.
 The gain disappears on competition math with a 40,960-token context. The trained model is level with the base on
 AIME 2024 and 2025, 0.646 against 0.633, and below it on HMMT February 2025, 0.392 against 0.458. Section 7 covers
 this limit.
+
+## 2. Method
+
+### 2.1 Starting point
+
+The recipe follows Caveman's Caveling 2 Mini, which first distills a model toward itself given concision rules and
+then runs preference optimization on pairs of two correct answers. I rebuilt both steps on Halo for Ministral 3 8B
+Reasoning, with my own data and pair rule. Each step trains a rank-64 LoRA on the attention projections and merges
+it into the weights.
+
+### 2.2 Step 1, online self-distillation
+
+Halo's online SDPG trains the model on its own samples. The model writes four replies per prompt. The teacher is the
+same model with one instruction added to the prompt:
+
+> Think efficiently: reason only as much as the problem needs. Do not restate the problem, do not re-check steps you
+> are already sure of, and stop thinking as soon as you know the answer.
+
+The loss pulls every token of the student's reply toward the teacher's distribution, so the model learns to act as
+if it had read the instruction. A reward of 1 for a correct boxed answer keeps accuracy in the objective, and a KL
+penalty of weight 0.02 keeps the model close to the base.
+
+The 7,981 prompts come from public train splits: 2,981 MATH problems below level 5, 2,000 GSM8K, 1,500 ARC and
+1,500 RLVR-IFeval. The instruction-following rows have no boxed answer, so they only get the pull toward the teacher.
+Training used learning rate 2e-5 and replies up to 8,192 tokens in one 4× H200 Modal container. vLLM generates on
+one GPU, training runs on the other three, and Halo pushes the new weights to vLLM after every step. Checkpoint 10 is
+the released step 1.
+
+### 2.3 Step 2, DPO on verified length pairs
+
+The step-1 model answers 6,481 training prompts from MATH levels 1 to 4, GSM8K and ARC, four times each. A prompt
+with at least two correct replies makes a pair. The shortest correct reasoning is chosen and the longest rejected,
+kept only when the rejected reasoning is at least 1.5 times and 100 tokens longer. Both replies are correct, so a
+pair teaches length and never correctness. A reply counts as correct when its last boxed answer matches the
+dataset's reference answer.
+
+That gives 2,616 pairs: 1,482 MATH, 617 GSM8K and 517 ARC. The median chosen reply reasons for 277 tokens and the
+median rejected one for 603. DPO runs one epoch of 161 steps on one H200, with beta 0.1 and learning rate 1e-6.
+Checkpoint 80 is the released model.
+
+### 2.4 Checkpoint selection
+
+Both steps save every few steps, because training longer keeps shortening the reasoning and then costs accuracy.
+I scored each checkpoint on MATH-500 and 500 GSM8K test problems at two seeds, and the result's eval set leaves all of
+these out. The numbers are in [competition/experiments/overtraining.md](experiments/overtraining.md).
+
+### 2.5 What this entry adds to Halo
+
+Each addition comes with CPU tests.
+
+- A per-row teacher hint for online SDPG, `sdpg_hint_field`, so each prompt can carry its own instruction.
+- The verified length-pair builder, `scripts/before_training/build_length_pairs.py`, with graders for math, IFEval
+  constraints, tool calls and JSON.
+- The Llama 4 query scale in exported Ministral 3 configs. Without it, vLLM applied no scale past 16,384 positions.
+- The train and eval overlap check, `scripts/before_training/check_eval_overlap.py`, behind the audit in section 3.
+- The concise-reasoning recipe page and a cookbook for Ministral 3.

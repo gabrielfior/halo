@@ -334,3 +334,36 @@ It saves a checkpoint every 5 steps, and the release is checkpoint 10, merged wi
 `modal run scripts/concise_reasoning/modal_online_sdpg.py::merge --run online/repro --step 10`. The
 [cookbook](https://github.com/gabrielfior/halo/blob/work/human-docs/cookbooks/halo-ministral3-concise-cookbook.md) walks through both steps outside Modal,
 including merging the LoRA after each step.
+
+## 9. Third-party materials
+
+Models:
+
+| Model | Use |
+|---|---|
+| `mistralai/Ministral-3-8B-Reasoning-2512`, Mistral AI | Base model of every step |
+| `mistral-large-4-0`, Mistral AI, through the Mistral API and OpenRouter | Teacher solutions, section 6 only |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `openai/gpt-oss-120b`, `zai-org/GLM-5.3-Flash`, through Nebius | Problem variants and their checks, section 6 only |
+
+Datasets:
+
+| Dataset | Use |
+|---|---|
+| `DigitalLearningGmbH/MATH-lighteval`, train and test | Step 1 and 2 prompts, and the MATH eval problems |
+| `openai/gsm8k`, `main`, train and test | Step 1 and 2 prompts, and the GSM8K eval problems |
+| `allenai/ai2_arc`, ARC-Challenge and ARC-Easy, train | Step 1 and 2 prompts |
+| `allenai/RLVR-IFeval`, train | Step 1 prompts |
+| `HuggingFaceH4/MATH-500`, test | Checkpoint selection |
+| `google/IFEval` | Eval |
+| `allenai/IFBench`, at commit `36e538d6` | Eval |
+| `TIGER-Lab/MMLU-Pro`, test | Eval |
+| `HuggingFaceH4/aime_2024`, `MathArena/aime_2025`, `MathArena/hmmt_feb_2025` | Eval |
+| `di-zhang-fdu/AIME_1983_2024`, `AI-MO/aimo-validation-amc`, `KbsdJames/Omni-MATH` | Hard problems, section 6 only |
+| `NousResearch/hermes-function-calling-v1` | Tool-call and JSON pairs, section 6 only |
+
+Software: Halo by White Circle and its public images `halo:hopper-1.3.0` and `halo:vllm-0.32.0-1.3.0`,
+vLLM 0.32.0, Math-Verify 0.9.0, lm-eval 0.4.9 for the IFEval checker, and Ai2's IFBench `evaluation_lib` at commit
+`36e538d6`.
+
+Method: Caveman's [Caveling 2 Mini](https://caveman.so/news/introducing-caveling-2-mini) recipe, credited in
+section 2.1.

@@ -7,7 +7,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 - Track: ft-mistral
 - Model: mistralai/Ministral-3-8B-Reasoning-2512
-- Best-use tracks: modal
+- Best-use tracks: modal, openrouter
 - Team lead: @gabrielfior
 - Branch of the public fork that holds the final code: work
 

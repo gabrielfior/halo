@@ -53,8 +53,7 @@ down, so each section stays short. Hosted on a HuggingFace Space.
 - 5.5 Optional chart: reasoning tokens vs accuracy, base vs trained.
 
 ## 6. What didn't work (short; each line links a page in the repo)
-One line per experiment with its result, linking a page under `competition/experiments/` (to write: none exist
-yet):
+One line per experiment with its result, linking its page under `competition/experiments/`:
 - 6.1 Overtraining either step: reasoning keeps shrinking and accuracy falls.
   → `competition/experiments/overtraining.md`
 - 6.2 v2, per-row teacher hint and mixed-domain pairs: tied or trailed v1.
@@ -82,8 +81,8 @@ Base model, datasets with their versions, Math-Verify, Ai2's IFBench `evaluation
 ## 10. Platforms used
 - 10.1 Modal: what ran there (step 1 on 4× H200, pairs, DPO, evals, and the section 6 runs), GPU-hours and
   dollars.
-- 10.2 OpenRouter (partner track): Mistral Large 4 teacher solutions and answer checks for the section 6
-  experiments, with dollars spent.
+- 10.2 OpenRouter (partner track): Mistral Large 4 teacher solutions for the section 6 experiments (324 of
+  2,646), 7.81 USD. No answer checks or judging ran there.
 - 10.3 Mistral API: Large 4 teacher solutions for the section 6 experiments.
 - 10.4 Nebius Token Factory: hard-problem variants for the section 6 experiments. Listed for disclosure, not as a
   partner track.

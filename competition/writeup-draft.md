@@ -158,7 +158,9 @@ other numbers is a sibling.
 
 For the released model's files against the result's eval set, the audit finds no exact match. It flags one
 duplicate, and I read it: the two MATH problems share their opening sentence and ask for the minimum of different
-expressions. The rest are 35 siblings in step 1 and 24 in step 2, the same kind of problem with other values. The
+expressions. The rest are 35 siblings in step 1 and 24 in step 2, the same kind of problem with other values. Against
+the MATH-500 problems used to pick checkpoints, the audit flags 4 more duplicates, and each is a different question
+on a shared setup, such as \(\theta = c\) against \(z = c\) in cylindrical coordinates. The
 full report, with both texts of every flag, is
 [`competition/artifacts/decontamination.json`](https://github.com/gabrielfior/halo/blob/work/competition/artifacts/decontamination.json).
 
@@ -167,3 +169,44 @@ constraint types. IFEval's checks never graded them: these rows have no boxed an
 and only get the pull toward the teacher. The audit flags 7 IFEval items that share a constraint sentence with a
 training prompt, and section 5 reports IFEval without them too. IFBench is the held-out instruction-following check,
 and the audit finds no overlap with it.
+
+## 4. Evaluation setup
+
+### 4.1 Eval sets
+
+| Eval | Items | Samples per item | Context | Role |
+|---|---|---|---|---|
+| MATH and GSM8K test, held out | 971 and 1,068 | 3 seeds | 16,384 | The main result |
+| IFEval | 541 | 1 seed | 16,384 | Instruction following, in-domain |
+| IFBench | 300 | 3 seeds | 16,384 | Instruction following, held out |
+| MMLU-Pro test | 1,000 | 1 seed | 16,384 | Knowledge |
+| AIME 2024 and 2025 | 60 | 8 seeds, then 4 | 16,384, then 40,960 | Competition math |
+| HMMT February 2025 | 30 | 8 seeds, then 4 | 16,384, then 40,960 | Competition math |
+
+Every eval scores the base model and the trained model on the same items. The math evals also score the base model
+with the instruction from section 2.2 added to each prompt. The MATH and GSM8K set is published as the
+[eval dataset](https://huggingface.co/datasets/gabrielfior/ministral3-concise-reasoning-eval).
+
+### 4.2 Conditions
+
+Each sample uses temperature 0.7 and top-p 0.95, the release's recommended sampling, with a fixed seed per run. vLLM
+0.32.0 serves each model on one H200, in Halo's public image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0`.
+The eval passes Ministral 3's long-context query scale to vLLM, which does not read it from `config.json` on its
+own, so both models attend correctly past 16,384 positions.
+
+Reasoning tokens are the tokens before the model's `[/THINK]` marker. A reply that hits the context limit before
+it closes its reasoning counts as cut off and scores 0, so running out of room costs both accuracy and length.
+
+### 4.3 Grading
+
+MATH, GSM8K, AIME and HMMT compare the last boxed answer with the reference after light LaTeX normalization, in
+[`scripts/concise_reasoning/grading.py`](https://github.com/gabrielfior/halo/blob/work/scripts/concise_reasoning/grading.py). HMMT has symbolic answers that
+this string match undercounts for both models alike. lm-eval's IFEval checker grades IFEval, Ai2's own
+`evaluation_lib` at a pinned commit grades IFBench, and MMLU-Pro compares the boxed letter. All graders read only the
+answer after `[/THINK]`.
+
+One command scores a model on the main set:
+
+```bash
+python scripts/concise_reasoning/eval_concise.py --model <model> --seed <seed>   # add --hint for the instructed base
+```

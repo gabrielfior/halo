@@ -264,3 +264,26 @@ problems and four seeds that drop is about the size of the seed spread (0.333 to
 it points the same way as the experiments in section 6: on the hardest problems, shorter reasoning costs accuracy.
 
 The records for every eval are in [`competition/artifacts/`](https://github.com/gabrielfior/halo/tree/work/competition/artifacts).
+
+## 6. What did not work
+
+After the release, I tried five more ideas, mostly aimed at the hardest problems, where section 5.3 shows the cost
+of shorter reasoning. None beat the release. Each page linked below has the recipe, the numbers and the decision.
+
+- Training either step longer. Reasoning keeps getting shorter and accuracy falls. Step 1 dropped from 0.818
+  to 0.658 on MATH-500 between checkpoints 10 and 15, and step 2 at learning rate 5e-6 fell to 0.556.
+  [overtraining.md](https://github.com/gabrielfior/halo/blob/work/competition/experiments/overtraining.md)
+- Per-row teacher hints and pairs from more domains. Hard problems got no brevity instruction, and step 2 added
+  tool-call and JSON pairs. It tied or trailed the release. [v2-per-row-hint.md](https://github.com/gabrielfior/halo/blob/work/competition/experiments/v2-per-row-hint.md)
+- Pairs that reward reasoning longer on hard problems. The release gave only 15 usable pairs from 1,024
+  replies, because it mostly fails on hard problems by running out of context rather than by stopping early, so I
+  stopped before training. [v3-keep-going-pairs.md](https://github.com/gabrielfior/halo/blob/work/competition/experiments/v3-keep-going-pairs.md)
+- Fine-tuning on Mistral Large 4 solutions. Accuracy on 148 hard problems fell from 0.743 to 0.544–0.618: the
+  model copied Large 4's long hand arithmetic and ran out of context up to three times as often.
+  [large4-sft.md](https://github.com/gabrielfior/halo/blob/work/competition/experiments/large4-sft.md)
+- Reinforcement learning on hard problems. Four runs of GRPO or self-distillation, one with Large 4's solution
+  shown to the teacher. Every one traded cut-off replies for finished but wrong answers, and the best tied the
+  release at 0.750 against 0.743. [step3-grpo-sdpg.md](https://github.com/gabrielfior/halo/blob/work/competition/experiments/step3-grpo-sdpg.md)
+
+On hard problems the release mostly fails by running out of context. Every signal I tried removed those cut-offs
+by making the model commit to an answer sooner, right or wrong.

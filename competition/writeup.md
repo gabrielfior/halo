@@ -322,7 +322,8 @@ Step 2 retrains from the published step-1 model and pairs on one GPU, in about 1
 
 ```bash
 python scripts/training/preference/dpo.py \
-    examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none
+    examples/preference/ministral3/dpo-ministral3-8b-reasoning-concise.yaml --report_to=none \
+    --output_dir=/tmp/dpo-ministral3-concise
 ```
 
 Step 1 runs on Modal, in one 4× H200 container with vLLM on one GPU and torchrun on the other three. It reads its

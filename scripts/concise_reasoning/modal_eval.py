@@ -36,7 +36,7 @@ image = (
 )
 
 
-# The eval set and the published model are private: HF_TOKEN reads them.
+# The eval set and the published model are public; the secret only avoids anonymous Hub rate limits.
 @app.function(
     image=image,
     gpu="H200",

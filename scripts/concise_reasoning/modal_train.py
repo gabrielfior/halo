@@ -73,7 +73,7 @@ def checks() -> int:
     gpu=f"H200:{GPUS}",
     volumes={"/vol": volume},
     timeout=4 * 3600,
-    secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the model and data repos are private until the submission
+    secrets=[modal.Secret.from_name("hf-gabrielfior")],  # the repos are public; any HF token works
 )
 def train(script: str, config: str, output_dir: str, smoke: bool = False) -> int:
     for d in ("/tmp/halo/hf/datasets", "/tmp/halo/tmp"):

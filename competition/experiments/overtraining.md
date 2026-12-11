@@ -5,7 +5,7 @@ and accuracy fell, in step 1 and in step 2.
 
 ## How checkpoints were scored
 
-Every checkpoint was scored on the gate: 500 MATH-500 and 500 GSM8K test problems, two samples each at a
+Every checkpoint was scored on the gate: 250 MATH-500 problems and 250 GSM8K test problems, two samples each at a
 16,384-token context. The result's eval set leaves these problems out. Reasoning tokens are counted on the problems
 the base model solves.
 

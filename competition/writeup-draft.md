@@ -100,7 +100,7 @@ Checkpoint 80 is the released model.
 ### 2.4 Checkpoint selection
 
 Both steps save every few steps, because training longer keeps shortening the reasoning and then costs accuracy.
-I scored each checkpoint on MATH-500 and 500 GSM8K test problems at two seeds, and the result's eval set leaves all of
+I scored each checkpoint on 250 MATH-500 problems and 250 GSM8K test problems at two seeds, and the result's eval set leaves all of
 these out. The numbers are in [`competition/experiments/overtraining.md`](https://github.com/gabrielfior/halo/blob/work/competition/experiments/overtraining.md).
 
 ### 2.5 What this entry adds to Halo
@@ -367,3 +367,51 @@ vLLM 0.32.0, Math-Verify 0.9.0, lm-eval 0.4.9 for the IFEval checker, and Ai2's 
 
 Method: Caveman's [Caveling 2 Mini](https://caveman.so/news/introducing-caveling-2-mini) recipe, credited in
 section 2.1.
+
+## 10. Platforms used
+
+### 10.1 Modal
+
+Modal ran every GPU job of this entry, all on H200s, with Halo's public images. Step 1 ran in one 4× H200 container:
+Halo's Hopper training image with the vLLM image's packages beside it, vLLM on one GPU, torchrun on three, and
+weight sync over loopback NCCL. Step 2's pair sampling, the DPO run and every eval ran on one H200 each. Checkpoints,
+data and results lived on one Modal volume. The launchers are the `modal_*.py` scripts in
+[`scripts/concise_reasoning/`](https://github.com/gabrielfior/halo/tree/work/scripts/concise_reasoning).
+
+Modal billed 617.03 USD in all, from the first run to the last experiment. When I picked the released checkpoint the
+total was 105.34 USD, and that figure already includes the failed runs in section 6's first page. The rest went to
+the three-seed evals and the section 6 experiments.
+
+### 10.2 OpenRouter
+
+OpenRouter served Mistral Large 4 (`mistralai/mistral-large-4-0`) for 324 of the 2,646 teacher solutions behind
+two section 6 experiments: the fine-tune on Large 4 solutions and the self-distillation run whose teacher saw them.
+It billed 7.81 USD. Grading never ran there; Math-Verify graded every solution locally. The released model trained
+on none of this text.
+
+### 10.3 Mistral API
+
+The Mistral API served the other 2,322 Large 4 solutions for the same experiments. The 100 USD credit ran out
+during the batch; the exact spend was not recorded.
+
+### 10.4 Nebius Token Factory
+
+Nebius generated 1,002 hard-problem variants for section 6, written by `deepseek-ai/DeepSeek-V4.1-Flash-1017` and
+kept only when `openai/gpt-oss-120b` and `zai-org/GLM-5.3-Flash` reached the same answer blind. It cost about 25
+USD by token count. It is listed for disclosure, not as a partner track.
+
+### 10.5 HuggingFace and Daytona
+
+The model, the step-1 model and both datasets are on HuggingFace, and this writeup is on a HuggingFace Space. One
+Daytona CPU sandbox, on free credits, regraded section 6's replies with Math-Verify.
+
+## 11. References and acknowledgments
+
+- Caveman, [Introducing Caveling 2 Mini](https://caveman.so/news/introducing-caveling-2-mini): the two-step recipe
+  this entry rebuilds, with self-distillation toward the model given concision rules, then preference optimization
+  on pairs of two correct answers, updating attention only.
+- Mistral AI, for [Ministral 3 8B Reasoning](https://huggingface.co/mistralai/Ministral-3-8B-Reasoning-2512), the
+  base model, and Mistral Large 4, the teacher in section 6.
+- White Circle, for [Halo](https://github.com/whitecircle/halo), which runs both training steps and serves every
+  eval, and for the competition.
+- Agents: I worked with Claude Code on Claude Opus 5.5 for code, runs and this writeup's drafts.

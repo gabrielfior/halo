@@ -51,10 +51,13 @@ this limit.
 
 ### 2.1 Starting point
 
-The recipe follows Caveman's Caveling 2 Mini, which first distills a model toward itself given concision rules and
-then runs preference optimization on pairs of two correct answers. I rebuilt both steps on Halo for Ministral 3 8B
-Reasoning, with my own data and pair rule. Each step trains a rank-64 LoRA on the attention projections and merges
-it into the weights.
+The base model is Mistral AI's Ministral 3 8B Reasoning,
+[`mistralai/Ministral-3-8B-Reasoning-2512`](https://huggingface.co/mistralai/Ministral-3-8B-Reasoning-2512), and
+every training step starts from it. The recipe follows Caveman's
+[Caveling 2 Mini](https://caveman.so/news/introducing-caveling-2-mini), which first distills a model toward itself
+given concision rules and then runs preference optimization on pairs of two correct answers. I rebuilt both steps on
+Halo for Mistral's model, with my own data and pair rule. Each step trains a rank-64 LoRA on the attention
+projections and merges it into the weights.
 
 ### 2.2 Step 1, online self-distillation
 
@@ -101,9 +104,20 @@ these out. The numbers are in [competition/experiments/overtraining.md](experime
 
 Each addition comes with CPU tests.
 
-- A per-row teacher hint for online SDPG, `sdpg_hint_field`, so each prompt can carry its own instruction.
-- The verified length-pair builder, `scripts/before_training/build_length_pairs.py`, with graders for math, IFEval
-  constraints, tool calls and JSON.
-- The Llama 4 query scale in exported Ministral 3 configs. Without it, vLLM applied no scale past 16,384 positions.
-- The train and eval overlap check, `scripts/before_training/check_eval_overlap.py`, behind the audit in section 3.
-- The concise-reasoning recipe page and a cookbook for Ministral 3.
+- A per-row teacher hint for online SDPG, `sdpg_hint_field`, so each prompt can carry its own instruction:
+  [`halo/trainers/distillation/sdpg.py`](https://github.com/gabrielfior/halo/blob/work/halo/trainers/distillation/sdpg.py) and
+  [`halo/configs/grpo_online.py`](https://github.com/gabrielfior/halo/blob/work/halo/configs/grpo_online.py).
+- The verified length-pair builder,
+  [`scripts/before_training/build_length_pairs.py`](https://github.com/gabrielfior/halo/blob/work/scripts/before_training/build_length_pairs.py) with its
+  driver [`halo/data/length_pairs.py`](https://github.com/gabrielfior/halo/blob/work/halo/data/length_pairs.py), and graders for math, IFEval constraints, tool
+  calls and JSON in [`halo/rewards/graders/reply_checks.py`](https://github.com/gabrielfior/halo/blob/work/halo/rewards/graders/reply_checks.py).
+- The Llama 4 query scale in exported Ministral 3 configs,
+  [`halo/checkpoint/config_export.py`](https://github.com/gabrielfior/halo/blob/work/halo/checkpoint/config_export.py). Without it, vLLM applied no scale past
+  16,384 positions.
+- An opt-in LaTeX normalization in Halo's accuracy reward, so fraction and root answers grade correctly,
+  [`halo/rewards/graders/verifiable.py`](https://github.com/gabrielfior/halo/blob/work/halo/rewards/graders/verifiable.py).
+- The train and eval overlap check behind the audit in section 3,
+  [`scripts/before_training/check_eval_overlap.py`](https://github.com/gabrielfior/halo/blob/work/scripts/before_training/check_eval_overlap.py) with its
+  driver [`halo/data/decontamination.py`](https://github.com/gabrielfior/halo/blob/work/halo/data/decontamination.py).
+- The [concise-reasoning recipe page](https://github.com/gabrielfior/halo/blob/work/agent-docs/training-methods/distillation/concise-reasoning.md) and a
+  [cookbook for Ministral 3](https://github.com/gabrielfior/halo/blob/work/human-docs/cookbooks/halo-ministral3-concise-cookbook.md).

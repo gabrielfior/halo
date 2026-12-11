@@ -80,7 +80,12 @@ The step-1 model answers 6,481 training prompts from MATH levels 1 to 4, GSM8K a
 with at least two correct replies makes a pair. The shortest correct reasoning is chosen and the longest rejected,
 kept only when the rejected reasoning is at least 1.5 times and 100 tokens longer. Both replies are correct, so a
 pair teaches length and never correctness. A reply counts as correct when its last boxed answer matches the
-dataset's reference answer.
+train set's reference answer.
+
+That check is the same answer-matching function the eval uses, so I regraded every pair with Math-Verify, an
+independent grader. It accepts 5,220 of the 5,232 replies. I read the other 12, and all are correct answers in a
+form Math-Verify does not parse, such as the letter list `B, C` or `43_5` in base 5. The report is in
+`competition/artifacts/training/step2-pairs-math-verify.json`, from `scripts/concise_reasoning/regrade_pairs.py`.
 
 That gives 2,616 pairs: 1,482 MATH, 617 GSM8K and 517 ARC. The median chosen reply reasons for 277 tokens and the
 median rejected one for 603. DPO runs one epoch of 161 steps on one H200, with beta 0.1 and learning rate 1e-6.

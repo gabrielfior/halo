@@ -1,0 +1,98 @@
+{
+ "by_source": {
+  "arc": {
+   "pairs": 517,
+   "replies": 1034,
+   "math_verify_correct": 1034
+  },
+  "math": {
+   "pairs": 1482,
+   "replies": 2964,
+   "math_verify_correct": 2955
+  },
+  "gsm8k": {
+   "pairs": 617,
+   "replies": 1234,
+   "math_verify_correct": 1231
+  }
+ },
+ "total": {
+  "pairs": 2616,
+  "replies": 5232,
+  "math_verify_correct": 5220
+ },
+ "rejected_by_math_verify": [
+  {
+   "source": "math",
+   "side": "chosen",
+   "reference": "\\text{B,C}",
+   "answer_tail": "ts, indicating that the function increases, then decreases, and then increases again. This means there are horizontal lines that intersect the graph more than once, violating the horizontal line test. Therefore, Graph E does not have an inverse.\n\nThus, the functions with inverses are $\\boxed{B, C}$."
+  },
+  {
+   "source": "math",
+   "side": "rejected",
+   "reference": "\\text{B,C}",
+   "answer_tail": "ading coefficient. It has a local maximum and a local minimum, which means that for y-values between the local minimum and local maximum, there are three corresponding x-values. Therefore, Graph E is not one-to-one and does not have an inverse.\n\nThus, the graphs that have inverses are $\\boxed{B,C}$."
+  },
+  {
+   "source": "math",
+   "side": "chosen",
+   "reference": "\\text{B,E}",
+   "answer_tail": "7 \\): No, it is not on the line.\n- Conclusion: Invalid.\n\n**Option E:**\n- Point: \\((-7, -7)\\)\n- Check if \\( -7 = 2 \\cdot (-7) + 7 \\): Yes, it is on the line.\n- Direction vector: \\((1/10, 1/5)\\)\n- Slope: \\( \\frac{1/5}{1/10} = 2 \\)\n- Conclusion: Valid.\n\nTherefore, the valid options are \\(\\boxed{B,E}\\)."
+  },
+  {
+   "source": "math",
+   "side": "rejected",
+   "reference": "\\text{B,E}",
+   "answer_tail": "Initial point \\((-7, -7)\\). Check if \\( -7 = 2 \\cdot (-7) + 7 \\). Yes, it lies on the line. Direction vector \\((1/10, 1/5)\\). The slope of the direction vector is \\( \\frac{1/5}{1/10} = 2 \\), which is the same as the line's slope. Therefore, (E) is valid.\n\nThus, the valid options are \\(\\boxed{B,E}\\)."
+  },
+  {
+   "source": "math",
+   "side": "chosen",
+   "reference": "43_5.",
+   "answer_tail": " + 25 + 10 + 1 = 161_{10}\\)\n   - \\(12_5 = 1 \\cdot 5^1 + 2 \\cdot 5^0 = 5 + 2 = 7_{10}\\)\n\n2. Perform the division in base 10:\n   - \\(161_{10} \\div 7_{10} = 23_{10}\\)\n\n3. Convert the result back to base 5:\n   - \\(23_{10} = 4 \\cdot 5^1 + 3 \\cdot 5^0 = 43_5\\)\n\nTherefore, the quotient is \\(\\boxed{43_5}\\)."
+  },
+  {
+   "source": "math",
+   "side": "rejected",
+   "reference": "43_5.",
+   "answer_tail": "\\]\n\n2. Convert \\(12_5\\) to base 10:\n   \\[\n   12_5 = 1 \\cdot 5 + 2 = 7_{10}\n   \\]\n\n3. Perform the division in base 10:\n   \\[\n   161_{10} \\div 7_{10} = 23_{10}\n   \\]\n\n4. Convert \\(23_{10}\\) back to base 5:\n   \\[\n   23_{10} = 4 \\cdot 5 + 3 = 43_5\n   \\]\n\nThus, the quotient in base 5 is \\(\\boxed{43_5}\\)."
+  },
+  {
+   "source": "gsm8k",
+   "side": "rejected",
+   "reference": "43",
+   "answer_tail": "Claire will have $\\\\$43$ left on her card after a week of coffee and pastry."
+  },
+  {
+   "source": "math",
+   "side": "chosen",
+   "reference": "\\text{A,C}",
+   "answer_tail": "ac{3}{5}}{1} = \\frac{3}{5} \\neq \\frac{5}{3} \\) (invalid)\n  - **Conclusion:** D is invalid.\n\n- **Option E:**\n  - Direction vector: \\( (15, -25) \\)\n  - Slope: \\( \\frac{-25}{15} = -\\frac{5}{3} \\neq \\frac{5}{3} \\) (invalid)\n  - **Conclusion:** E is invalid.\n\nThus, the valid options are \\(\\boxed{A, C}\\)."
+  },
+  {
+   "source": "math",
+   "side": "rejected",
+   "reference": "\\text{A,C}",
+   "answer_tail": "e line.\n\nNext, check if the direction vector is parallel to the line:\n\\[ \\text{slope of direction vector} = \\frac{-25}{15} = -\\frac{5}{3} \\]\nThe slope does not match the line's slope, so the direction vector is not parallel.\n\nTherefore, the valid parameterizations are options A and C.\n\n$\\boxed{A,C}$"
+  },
+  {
+   "source": "gsm8k",
+   "side": "chosen",
+   "reference": "800",
+   "answer_tail": "Alex delivered $\\\\$800$ worth of groceries."
+  },
+  {
+   "source": "gsm8k",
+   "side": "rejected",
+   "reference": "30",
+   "answer_tail": "Jackson has earned a total of **\\$30**."
+  },
+  {
+   "source": "math",
+   "side": "rejected",
+   "reference": "45^\\circ, 135^\\circ, 225^\\circ, 315^\\circ",
+   "answer_tail": "ch is arithmetic.\n\n- For \\(a = 315^\\circ\\):\n  \\[ \\cos 315^\\circ = \\frac{\\sqrt{2}}{2}, \\quad \\cos 630^\\circ = 0, \\quad \\cos 945^\\circ = -\\frac{\\sqrt{2}}{2}. \\]\n  The sequence is \\(\\frac{\\sqrt{2}}{2}, 0, -\\frac{\\sqrt{2}}{2}\\), which is arithmetic.\n\nThus, the solutions are:\n\\[ \\boxed{45,135,225,315} \\]"
+  }
+ ]
+}
